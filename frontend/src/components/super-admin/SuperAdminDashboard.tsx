@@ -10,7 +10,6 @@ import {
   Search,
   Plus,
   SlidersHorizontal,
-  Edit3,
   ExternalLink,
   CheckCircle2,
   AlertTriangle,
@@ -28,8 +27,6 @@ import {
 import { getTenants, triggerTenantSync, impersonateTenant } from '../../lib/api';
 import { TenantRecord, AuthUser } from '../../types';
 import CreateTenantModal from './CreateTenantModal';
-import EditTenantModal from './EditTenantModal';
-import TenantUsersModal from './TenantUsersModal';
 import ChilliPagesLogo from '../common/ChilliPagesLogo';
 import GoogleSheetNoticeBoard from '../common/GoogleSheetNoticeBoard';
 
@@ -54,8 +51,6 @@ export default function SuperAdminDashboard({
 
   // Modal dialog states
   const [isCreateOpen, setIsCreateOpen] = useState(false);
-  const [editingTenant, setEditingTenant] = useState<TenantRecord | null>(null);
-  const [managingUsersTenant, setManagingUsersTenant] = useState<TenantRecord | null>(null);
 
   // In-flight action states
   const [syncingId, setSyncingId] = useState<string | null>(null);
@@ -544,7 +539,7 @@ export default function SuperAdminDashboard({
                   </div>
 
                   {/* Card Action Footer */}
-                  <div className="p-4 bg-slate-50/70 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2">
+                  <div className="p-4 bg-slate-50/70 border-t border-slate-200/80 flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5">
                       {/* Sync Button */}
                       {t.data_mode === 'HYBRID_SHEET' && (
@@ -557,26 +552,6 @@ export default function SuperAdminDashboard({
                           <RefreshCw className={`w-3.5 h-3.5 ${syncingId === t.id ? 'animate-spin text-[#10457C]' : ''}`} />
                         </button>
                       )}
-
-                      {/* Manage Team Users Button */}
-                      <button
-                        onClick={() => setManagingUsersTenant(t)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-700 hover:text-[#10457C] bg-white hover:bg-[#F0F5FA] rounded-xl border border-slate-200 shadow-2xs transition"
-                        title="Manage school counselor accounts"
-                      >
-                        <Users className="w-3.5 h-3.5 text-[#10457C]" />
-                        <span>Users ({t.user_count || 0})</span>
-                      </button>
-
-                      {/* Settings Edit Button */}
-                      <button
-                        onClick={() => setEditingTenant(t)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-700 hover:text-[#10457C] bg-white hover:bg-[#F0F5FA] rounded-xl border border-slate-200 shadow-2xs transition"
-                        title="Edit school settings & white-labeling"
-                      >
-                        <Edit3 className="w-3.5 h-3.5 text-[#10457C]" />
-                        <span>EDIT</span>
-                      </button>
                     </div>
 
                     {/* View Client Details Action */}
@@ -584,7 +559,7 @@ export default function SuperAdminDashboard({
                       onClick={() => handleViewClient(t)}
                       disabled={viewingId === t.id || t.status !== 'ACTIVE'}
                       className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-bold text-white bg-[#10457C] hover:bg-[#0A2B4E] rounded-xl shadow-xs transition active:scale-95 disabled:opacity-50"
-                      title="View client details, leads, campaigns and import CSV data"
+                      title="View client details, manage settings, users, and import CSV data"
                     >
                       <Eye className="w-3.5 h-3.5 text-sky-300" />
                       <span>{viewingId === t.id ? 'Loading...' : 'View'}</span>
@@ -606,27 +581,6 @@ export default function SuperAdminDashboard({
           setBannerNotice(`School tenant "${newTenant.name}" provisioned successfully!`);
         }}
       />
-
-      {editingTenant && (
-        <EditTenantModal
-          tenant={editingTenant}
-          isOpen={true}
-          onClose={() => setEditingTenant(null)}
-          onUpdated={(updated) => {
-            setTenants(tenants.map((t) => (t.id === updated.id ? { ...t, ...updated } : t)));
-            setBannerNotice(`School tenant "${updated.name}" updated successfully!`);
-          }}
-        />
-      )}
-
-      {managingUsersTenant && (
-        <TenantUsersModal
-          tenant={managingUsersTenant}
-          isOpen={true}
-          onClose={() => setManagingUsersTenant(null)}
-          onUserCountChanged={fetchTenants}
-        />
-      )}
 
       {/* Footer */}
       <footer className="py-6 text-center text-xs text-slate-400 border-t border-slate-200/90 bg-white">

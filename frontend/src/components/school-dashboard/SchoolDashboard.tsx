@@ -30,13 +30,23 @@ import {
   RotateCcw,
   Eye,
   ArrowLeft,
+  Edit3,
 } from 'lucide-react';
-import { getDashboardOverview, triggerSchoolSync, getExportLeadsCsvUrl, updateCampaignStatus } from '../../lib/api';
-import { AuthUser, PublicTenantConfig, DashboardOverview } from '../../types';
+import {
+  getDashboardOverview,
+  triggerSchoolSync,
+  getExportLeadsCsvUrl,
+  updateCampaignStatus,
+  getSuperAdminTenants,
+  getSuperAdminTenantById,
+} from '../../lib/api';
+import { AuthUser, PublicTenantConfig, DashboardOverview, TenantRecord } from '../../types';
 import MasterLeadList from './MasterLeadList';
 import LeadDrawer from './LeadDrawer';
 import CsvImportModal from './CsvImportModal';
 import CounselorManagementModal from './CounselorManagementModal';
+import EditTenantModal from '../super-admin/EditTenantModal';
+import TenantUsersModal from '../super-admin/TenantUsersModal';
 
 interface Props {
   currentUser: AuthUser;
@@ -163,6 +173,55 @@ export default function SchoolDashboard({
 
   const isSuperAdmin = currentUser.role === 'SUPER_ADMIN' || Boolean(currentUser.name && currentUser.name.includes('(Support Impersonation)'));
 
+  // Super Admin view state (Edit Settings & Users Modals)
+  const [fullTenant, setFullTenant] = useState<TenantRecord | null>(null);
+  const [isEditTenantOpen, setIsEditTenantOpen] = useState<boolean>(false);
+  const [isTenantUsersOpen, setIsTenantUsersOpen] = useState<boolean>(false);
+
+  const fetchFullTenant = useCallback(async () => {
+    if (!isSuperAdmin) return;
+    try {
+      const tenantId = currentUser.tenantId || tenantConfig?.id;
+      if (tenantId) {
+        try {
+          const tenant = await getSuperAdminTenantById(tenantId);
+          if (tenant) {
+            setFullTenant(tenant);
+            return;
+          }
+        } catch {
+          // fallback to list if single lookup fails
+        }
+      }
+      const allTenants = await getSuperAdminTenants();
+      const match = allTenants.find(
+        (t) => (tenantId && t.id === tenantId) || t.slug.toLowerCase() === activeSlug.toLowerCase()
+      );
+      if (match) {
+        setFullTenant(match);
+      }
+    } catch (err) {
+      console.error('Failed to load full tenant record for super admin view:', err);
+    }
+  }, [isSuperAdmin, currentUser.tenantId, tenantConfig?.id, activeSlug]);
+
+  useEffect(() => {
+    if (isSuperAdmin) {
+      fetchFullTenant();
+    }
+  }, [isSuperAdmin, fetchFullTenant]);
+
+  const handleTenantUpdated = (updated: TenantRecord) => {
+    setFullTenant(updated);
+    setToastMessage(`Settings for "${updated.name}" updated successfully!`);
+    setTimeout(() => setToastMessage(null), 3500);
+    fetchData(selectedCampaignId, true);
+  };
+
+  const handleUserCountChanged = () => {
+    fetchFullTenant();
+  };
+
   const [activeNavTab, setActiveNavTab] = useState<'overview' | 'followups' | 'positive' | 'campaigns' | 'activity' | 'leadlist'>('overview');
 
   const scrollToSection = (sectionId: string, tabKey: any) => {
@@ -245,6 +304,33 @@ export default function SchoolDashboard({
               <span className="font-mono text-[#10457C] font-semibold">{countdown}s</span>
             </div>
 
+            {/* Super Admin Actions: Edit Settings, Users, Sync Now, Import CSV */}
+            {isSuperAdmin && (
+              <>
+                {/* Edit Tenant Settings Button */}
+                <button
+                  onClick={() => setIsEditTenantOpen(true)}
+                  disabled={!fullTenant}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-700 hover:text-[#10457C] bg-white hover:bg-[#F0F5FA] rounded-xl border border-slate-200 shadow-2xs transition active:scale-95 disabled:opacity-50"
+                  title="Edit school settings, branding & sheet config"
+                >
+                  <Edit3 className="w-3.5 h-3.5 text-[#10457C]" />
+                  <span>Edit</span>
+                </button>
+
+                {/* Manage Team Users Button */}
+                <button
+                  onClick={() => setIsTenantUsersOpen(true)}
+                  disabled={!fullTenant}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-700 hover:text-[#10457C] bg-white hover:bg-[#F0F5FA] rounded-xl border border-slate-200 shadow-2xs transition active:scale-95 disabled:opacity-50"
+                  title="Manage school administrators and counselor accounts"
+                >
+                  <Users className="w-3.5 h-3.5 text-[#10457C]" />
+                  <span>Users ({fullTenant?.user_count ?? '...'})</span>
+                </button>
+              </>
+            )}
+
             {/* Sync Button (Super Admin only) */}
             {syncInfo?.dataMode === 'HYBRID_SHEET' && isSuperAdmin && (
               <button
@@ -273,16 +359,16 @@ export default function SchoolDashboard({
             {isSuperAdmin && (
               <button
                 onClick={() => setIsCsvModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition shadow-2xs"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold bg-[#10457C] hover:bg-[#0A2B4E] text-white rounded-xl transition shadow-2xs active:scale-95"
                 title="Import leads from CSV (Super Admin only)"
               >
-                <Upload className="w-3.5 h-3.5 text-slate-500" />
-                <span className="hidden sm:inline">Import CSV</span>
+                <Upload className="w-3.5 h-3.5 text-sky-300" />
+                <span>Import CSV</span>
               </button>
             )}
 
             {/* Counselor Management for School Admin */}
-            {(currentUser.role === 'SCHOOL_ADMIN' || currentUser.role === 'SUPER_ADMIN') && (
+            {!isSuperAdmin && currentUser.role === 'SCHOOL_ADMIN' && (
               <button
                 onClick={() => setIsCounselorModalOpen(true)}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-[#F0F5FA] hover:bg-[#E1EDF7] text-[#10457C] rounded-xl transition shadow-2xs border border-[#10457C]/10"
@@ -1213,6 +1299,26 @@ export default function SchoolDashboard({
         isOpen={isCounselorModalOpen}
         onClose={() => setIsCounselorModalOpen(false)}
       />
+
+      {/* Super Admin: Edit Tenant Settings Modal */}
+      {isSuperAdmin && fullTenant && (
+        <EditTenantModal
+          tenant={fullTenant}
+          isOpen={isEditTenantOpen}
+          onClose={() => setIsEditTenantOpen(false)}
+          onUpdated={handleTenantUpdated}
+        />
+      )}
+
+      {/* Super Admin: Tenant Users Management Modal */}
+      {isSuperAdmin && fullTenant && (
+        <TenantUsersModal
+          tenant={fullTenant}
+          isOpen={isTenantUsersOpen}
+          onClose={() => setIsTenantUsersOpen(false)}
+          onUserCountChanged={handleUserCountChanged}
+        />
+      )}
 
       <footer className="py-6 text-center text-xs text-slate-400 border-t border-slate-200 bg-white">
         {tenantConfig?.dashboardTitle || 'School Admissions'} · Powered by Multi-Tenant Follow-Up Engine

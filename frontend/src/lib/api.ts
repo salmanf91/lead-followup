@@ -68,6 +68,17 @@ export async function getSuperAdminTenants(): Promise<TenantRecord[]> {
 }
 export const getTenants = getSuperAdminTenants;
 
+export async function getSuperAdminTenantById(tenantId: string): Promise<TenantRecord> {
+  const res = await fetch(`${API_BASE}/super-admin/tenants/${tenantId}`, {
+    credentials: 'include',
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error || 'Failed to fetch school tenant');
+  }
+  return res.json();
+}
+
 export async function createTenant(payload: any): Promise<{ tenant: TenantRecord; initialAdmin?: TenantUser }> {
   const res = await fetch(`${API_BASE}/super-admin/tenants`, {
     method: 'POST',

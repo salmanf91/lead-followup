@@ -46,6 +46,32 @@ superAdminRouter.get('/tenants', async (_req: Request, res: Response): Promise<v
 });
 
 /**
+ * GET /api/super-admin/tenants/:id
+ * Fetches single school tenant details with user, campaign, and lead counts.
+ */
+superAdminRouter.get('/tenants/:id', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const result = await query(
+      `SELECT t.*,
+        (SELECT COUNT(*)::int FROM users u WHERE u.tenant_id = t.id) as user_count,
+        (SELECT COUNT(*)::int FROM campaigns c WHERE c.tenant_id = t.id) as campaign_count,
+        (SELECT COUNT(*)::int FROM leads l WHERE l.tenant_id = t.id) as lead_count
+       FROM tenants t
+       WHERE t.id = $1`,
+      [req.params.id]
+    );
+    if (result.rows.length === 0) {
+      res.status(404).json({ error: 'Tenant not found' });
+      return;
+    }
+    res.json(result.rows[0]);
+  } catch (error) {
+    console.error('[SuperAdmin] Error fetching tenant:', error);
+    res.status(500).json({ error: 'Failed to fetch tenant' });
+  }
+});
+
+/**
  * POST /api/super-admin/tenants
  * Provisions a new school tenant and optionally creates its initial SCHOOL_ADMIN account.
  */
