@@ -28,6 +28,8 @@ import {
   Upload,
   Archive,
   RotateCcw,
+  Eye,
+  ArrowLeft,
 } from 'lucide-react';
 import { getDashboardOverview, triggerSchoolSync, getExportLeadsCsvUrl, updateCampaignStatus } from '../../lib/api';
 import { AuthUser, PublicTenantConfig, DashboardOverview } from '../../types';
@@ -41,6 +43,7 @@ interface Props {
   tenantConfig: PublicTenantConfig | null;
   activeSlug: string;
   onLogout: () => void;
+  onBackToAdmin?: () => void;
 }
 
 export default function SchoolDashboard({
@@ -48,6 +51,7 @@ export default function SchoolDashboard({
   tenantConfig,
   activeSlug,
   onLogout,
+  onBackToAdmin,
 }: Props) {
   const [data, setData] = useState<DashboardOverview | null>(null);
   const [loading, setLoading] = useState(true);
@@ -202,8 +206,9 @@ export default function SchoolDashboard({
                   {tenantConfig?.dashboardTitle || `${activeSlug} Admissions`}
                 </h1>
                 {isSuperAdmin && (
-                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-purple-100 text-purple-800 font-semibold">
-                    Support Impersonation
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-blue-50 text-[#10457C] border border-blue-200/80">
+                    <Eye className="w-3 h-3 text-[#10457C]" />
+                    <span>Super Admin View</span>
                   </span>
                 )}
               </div>
@@ -217,6 +222,19 @@ export default function SchoolDashboard({
 
           {/* Live Countdown & User Actions */}
           <div className="flex items-center gap-3">
+            {/* Back to Super Admin Button */}
+            {onBackToAdmin && (
+              <button
+                onClick={onBackToAdmin}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#10457C] bg-white hover:bg-slate-50 border border-slate-200/90 rounded-xl transition shadow-2xs hover:shadow-xs active:scale-95"
+                title="Return to Super Admin Console"
+              >
+                <ArrowLeft className="w-3.5 h-3.5 text-[#10457C]" />
+                <span className="hidden sm:inline">Back to Super Admin</span>
+                <span className="sm:hidden">Back</span>
+              </button>
+            )}
+
             {/* Live 60s Pulse Pill */}
             <div className="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-50 border border-slate-200 text-xs font-medium text-slate-600">
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />

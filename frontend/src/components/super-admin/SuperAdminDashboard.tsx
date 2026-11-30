@@ -23,6 +23,7 @@ import {
   Layers,
   Sparkles,
   ArrowUpRight,
+  Eye,
 } from 'lucide-react';
 import { getTenants, triggerTenantSync, impersonateTenant } from '../../lib/api';
 import { TenantRecord, AuthUser } from '../../types';
@@ -58,7 +59,7 @@ export default function SuperAdminDashboard({
 
   // In-flight action states
   const [syncingId, setSyncingId] = useState<string | null>(null);
-  const [impersonatingId, setImpersonatingId] = useState<string | null>(null);
+  const [viewingId, setViewingId] = useState<string | null>(null);
   const [bannerNotice, setBannerNotice] = useState<string | null>(null);
 
   const fetchTenants = async () => {
@@ -91,20 +92,20 @@ export default function SuperAdminDashboard({
     }
   };
 
-  const handleImpersonate = async (tenant: TenantRecord) => {
-    setImpersonatingId(tenant.id);
+  const handleViewClient = async (tenant: TenantRecord) => {
+    setViewingId(tenant.id);
     try {
       await impersonateTenant(tenant.id);
       setBannerNotice(
-        `Support Session: Now impersonating "${tenant.name}" as SCHOOL_ADMIN.`
+        `Viewing client "${tenant.name}". You have full Super Admin access to import CSV data, view leads, and review campaign metrics.`
       );
       if (onImpersonateSuccess) {
         onImpersonateSuccess(tenant.slug);
       }
     } catch (err: any) {
-      alert(`Impersonation failed: ${err.message}`);
+      alert(`Failed to open client view: ${err.message}`);
     } finally {
-      setImpersonatingId(null);
+      setViewingId(null);
     }
   };
 
@@ -578,15 +579,15 @@ export default function SuperAdminDashboard({
                       </button>
                     </div>
 
-                    {/* Support Impersonation Action */}
+                    {/* View Client Details Action */}
                     <button
-                      onClick={() => handleImpersonate(t)}
-                      disabled={impersonatingId === t.id || t.status !== 'ACTIVE'}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-[#10457C] hover:bg-[#0A2B4E] rounded-xl shadow-xs transition active:scale-95 disabled:opacity-50"
-                      title="Log into this school's portal with full school admin privileges"
+                      onClick={() => handleViewClient(t)}
+                      disabled={viewingId === t.id || t.status !== 'ACTIVE'}
+                      className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-bold text-white bg-[#10457C] hover:bg-[#0A2B4E] rounded-xl shadow-xs transition active:scale-95 disabled:opacity-50"
+                      title="View client details, leads, campaigns and import CSV data"
                     >
-                      <ShieldAlert className="w-3.5 h-3.5 text-[#DA2C38]" />
-                      <span>{impersonatingId === t.id ? 'Opening...' : 'Login as School'}</span>
+                      <Eye className="w-3.5 h-3.5 text-sky-300" />
+                      <span>{viewingId === t.id ? 'Loading...' : 'View'}</span>
                     </button>
                   </div>
                 </div>

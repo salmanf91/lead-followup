@@ -141,7 +141,7 @@ export default function Home() {
     );
   }
 
-  // If user is authenticated (as SCHOOL_ADMIN, COUNSELOR, or SUPER_ADMIN impersonating a school), render the full Client Dashboard!
+  // If user is authenticated (as SCHOOL_ADMIN, COUNSELOR, or SUPER_ADMIN viewing a school), render the full Client Dashboard!
   if (currentUser) {
     return (
       <SchoolDashboard
@@ -149,6 +149,7 @@ export default function Home() {
         tenantConfig={tenantConfig}
         activeSlug={activeSlug}
         onLogout={handleLogout}
+        onBackToAdmin={currentUser.role === 'SUPER_ADMIN' ? () => handleSlugSwitch('admin') : undefined}
       />
     );
   }

@@ -497,9 +497,9 @@ superAdminRouter.post('/tenants/:id/impersonate', async (req: Request, res: Resp
     const impersonationPayload: JWTPayload = {
       userId: req.user!.userId,
       email: req.user!.email,
-      role: 'SCHOOL_ADMIN',
+      role: 'SUPER_ADMIN',
       tenantId: tenant.id,
-      name: `${req.user!.name} (Support Impersonation)`,
+      name: req.user!.name,
     };
 
     const token = jwt.sign(impersonationPayload, config.jwt.secret, {
