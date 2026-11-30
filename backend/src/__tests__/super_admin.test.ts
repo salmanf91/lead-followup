@@ -93,6 +93,35 @@ describe('Milestone 2 — Super Admin Console APIs & RBAC User Provisioning', ()
       expect(res.body[0].user_count).toBe(5);
     });
 
+    it('retrieves single tenant details by id with counts', async () => {
+      const token = getSuperAdminToken();
+
+      vi.mocked(db.query).mockResolvedValueOnce({
+        rows: [
+          {
+            id: 'tenant-1',
+            name: 'Elite International School',
+            slug: 'elite',
+            dashboard_title: 'Elite Admissions',
+            status: 'ACTIVE',
+            plan_type: 'ANNUAL',
+            user_count: 5,
+            campaign_count: 3,
+            lead_count: 140,
+          },
+        ],
+      } as any);
+
+      const res = await request(app)
+        .get('/api/super-admin/tenants/tenant-1')
+        .set('Cookie', [`${config.cookie.name}=${token}`]);
+
+      expect(res.status).toBe(200);
+      expect(res.body.id).toBe('tenant-1');
+      expect(res.body.name).toBe('Elite International School');
+      expect(res.body.user_count).toBe(5);
+    });
+
     it('creates a new school tenant and provisions initial SCHOOL_ADMIN', async () => {
       const token = getSuperAdminToken();
 
