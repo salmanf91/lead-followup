@@ -157,6 +157,8 @@ export default function SchoolDashboard({
       ? 'All Campaign Tabs'
       : campaigns.find((c) => c.id === selectedCampaignId)?.tabName || 'Selected Campaign';
 
+  const isSuperAdmin = currentUser.role === 'SUPER_ADMIN' || Boolean(currentUser.name && currentUser.name.includes('(Support Impersonation)'));
+
   const [activeNavTab, setActiveNavTab] = useState<'overview' | 'followups' | 'positive' | 'campaigns' | 'activity' | 'leadlist'>('overview');
 
   const scrollToSection = (sectionId: string, tabKey: any) => {
@@ -199,7 +201,7 @@ export default function SchoolDashboard({
                 <h1 className="text-base font-bold tracking-tight text-slate-900">
                   {tenantConfig?.dashboardTitle || `${activeSlug} Admissions`}
                 </h1>
-                {currentUser.role === 'SUPER_ADMIN' && (
+                {isSuperAdmin && (
                   <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-purple-100 text-purple-800 font-semibold">
                     Support Impersonation
                   </span>
@@ -225,13 +227,13 @@ export default function SchoolDashboard({
               <span className="font-mono text-[#10457C] font-semibold">{countdown}s</span>
             </div>
 
-            {/* Sync Button */}
-            {syncInfo?.dataMode === 'HYBRID_SHEET' && (currentUser.role === 'SCHOOL_ADMIN' || currentUser.role === 'SUPER_ADMIN') && (
+            {/* Sync Button (Super Admin only) */}
+            {syncInfo?.dataMode === 'HYBRID_SHEET' && isSuperAdmin && (
               <button
                 onClick={handleManualSync}
                 disabled={syncing}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition shadow-2xs disabled:opacity-50"
-                title="Sync with Google Sheet immediately"
+                title="Sync with Google Sheet immediately (Super Admin only)"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin text-[#10457C]' : ''}`} />
                 <span className="hidden sm:inline">{syncing ? 'Syncing...' : 'Sync Now'}</span>
@@ -249,12 +251,12 @@ export default function SchoolDashboard({
               <span className="hidden sm:inline">Export CSV</span>
             </a>
 
-            {/* Import CSV Button */}
-            {(currentUser.role === 'SCHOOL_ADMIN' || currentUser.role === 'SUPER_ADMIN') && (
+            {/* Import CSV Button (Super Admin only) */}
+            {isSuperAdmin && (
               <button
                 onClick={() => setIsCsvModalOpen(true)}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition shadow-2xs"
-                title="Import leads and campaigns from CSV"
+                title="Import leads from CSV (Super Admin only)"
               >
                 <Upload className="w-3.5 h-3.5 text-slate-500" />
                 <span className="hidden sm:inline">Import CSV</span>
@@ -1131,7 +1133,7 @@ export default function SchoolDashboard({
             selectedCampaignId={selectedCampaignId}
             selectedStatus={leadFilterStatus}
             onSelectLead={(id) => setSelectedLeadId(id)}
-            onOpenCsvImport={(currentUser.role === 'SCHOOL_ADMIN' || currentUser.role === 'SUPER_ADMIN') ? () => setIsCsvModalOpen(true) : undefined}
+            onOpenCsvImport={isSuperAdmin ? () => setIsCsvModalOpen(true) : undefined}
             refreshTrigger={refreshLeadsCounter}
           />
         </div>
