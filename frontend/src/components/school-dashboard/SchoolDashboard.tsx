@@ -157,6 +157,8 @@ export default function SchoolDashboard({
       ? 'All Campaign Tabs'
       : campaigns.find((c) => c.id === selectedCampaignId)?.tabName || 'Selected Campaign';
 
+  const isSuperAdmin = currentUser.role === 'SUPER_ADMIN' || Boolean(currentUser.name && currentUser.name.includes('(Support Impersonation)'));
+
   const [activeNavTab, setActiveNavTab] = useState<'overview' | 'followups' | 'positive' | 'campaigns' | 'activity' | 'leadlist'>('overview');
 
   const scrollToSection = (sectionId: string, tabKey: any) => {
@@ -199,7 +201,7 @@ export default function SchoolDashboard({
                 <h1 className="text-base font-bold tracking-tight text-slate-900">
                   {tenantConfig?.dashboardTitle || `${activeSlug} Admissions`}
                 </h1>
-                {currentUser.role === 'SUPER_ADMIN' && (
+                {isSuperAdmin && (
                   <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-purple-100 text-purple-800 font-semibold">
                     Support Impersonation
                   </span>
@@ -225,8 +227,8 @@ export default function SchoolDashboard({
               <span className="font-mono text-[#10457C] font-semibold">{countdown}s</span>
             </div>
 
-            {/* Sync Button (Super Admin support only; client relies on automatic 60s live pulse) */}
-            {syncInfo?.dataMode === 'HYBRID_SHEET' && currentUser.role === 'SUPER_ADMIN' && (
+            {/* Sync Button (Super Admin only) */}
+            {syncInfo?.dataMode === 'HYBRID_SHEET' && isSuperAdmin && (
               <button
                 onClick={handleManualSync}
                 disabled={syncing}
@@ -250,7 +252,7 @@ export default function SchoolDashboard({
             </a>
 
             {/* Import CSV Button (Super Admin only) */}
-            {currentUser.role === 'SUPER_ADMIN' && (
+            {isSuperAdmin && (
               <button
                 onClick={() => setIsCsvModalOpen(true)}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition shadow-2xs"
@@ -1131,7 +1133,7 @@ export default function SchoolDashboard({
             selectedCampaignId={selectedCampaignId}
             selectedStatus={leadFilterStatus}
             onSelectLead={(id) => setSelectedLeadId(id)}
-            onOpenCsvImport={currentUser.role === 'SUPER_ADMIN' ? () => setIsCsvModalOpen(true) : undefined}
+            onOpenCsvImport={isSuperAdmin ? () => setIsCsvModalOpen(true) : undefined}
             refreshTrigger={refreshLeadsCounter}
           />
         </div>
