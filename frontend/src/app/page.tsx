@@ -15,6 +15,7 @@ import { PublicTenantConfig, AuthUser } from '../types';
 import SuperAdminDashboard from '../components/super-admin/SuperAdminDashboard';
 import SchoolDashboard from '../components/school-dashboard/SchoolDashboard';
 import ChilliPagesLogo from '../components/common/ChilliPagesLogo';
+import PasswordInput from '../components/common/PasswordInput';
 
 export default function Home() {
   const [tenantConfig, setTenantConfig] = useState<PublicTenantConfig | null>(null);
@@ -62,8 +63,17 @@ export default function Home() {
   };
 
   useEffect(() => {
-    // Detect subdomain from browser hostname if possible
+    // Support direct ?tenant=<slug> query parameter (e.g. opening View in a new tab)
     if (typeof window !== 'undefined') {
+      const urlParams = new URLSearchParams(window.location.search);
+      const tenantParam = urlParams.get('tenant');
+      if (tenantParam && tenantParam.trim()) {
+        const targetSlug = tenantParam.trim().toLowerCase();
+        setActiveSlug(targetSlug);
+        loadConfigAndUser(targetSlug);
+        return;
+      }
+
       const host = window.location.host;
       const hostname = host.split(':')[0].toLowerCase();
       const parts = hostname.split('.');
@@ -85,6 +95,15 @@ export default function Home() {
   const handleSlugSwitch = (newSlug: string) => {
     const slug = newSlug.trim().toLowerCase();
     if (!slug) return;
+    if (typeof window !== 'undefined' && window.location.search) {
+      const url = new URL(window.location.href);
+      if (slug === 'admin') {
+        url.searchParams.delete('tenant');
+      } else {
+        url.searchParams.set('tenant', slug);
+      }
+      window.history.replaceState({}, '', url.toString());
+    }
     setActiveSlug(slug);
     loadConfigAndUser(slug);
   };
@@ -319,17 +338,14 @@ export default function Home() {
                   <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5 text-start">
                     Password
                   </label>
-                  <div className="relative">
-                    <Lock className="w-4 h-4 text-slate-400 absolute start-3.5 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="password"
-                      required
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="••••••••••••"
-                      className="w-full ps-10 pe-3.5 py-2.5 text-xs sm:text-sm rounded-xl bg-slate-50/80 border border-slate-200/90 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#10457C]/20 focus:border-[#10457C] text-start transition"
-                    />
-                  </div>
+                  <PasswordInput
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="••••••••••••"
+                    leftIcon={<Lock className="w-4 h-4 text-slate-400 absolute start-3.5 top-1/2 -translate-y-1/2" />}
+                    className="w-full ps-10 py-2.5 text-xs sm:text-sm rounded-xl bg-slate-50/80 border border-slate-200/90 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#10457C]/20 focus:border-[#10457C] text-start transition"
+                  />
                 </div>
 
                 <button

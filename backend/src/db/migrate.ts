@@ -6,6 +6,20 @@ import { pool } from './index.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+export async function ensureRuntimeSchema() {
+  const client = await pool.connect();
+  try {
+    // Enum alteration must run outside an explicit transaction block in PostgreSQL
+    await client.query(`ALTER TYPE tenant_status ADD VALUE IF NOT EXISTS 'ARCHIVED'`).catch(() => {});
+    await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS password_encrypted TEXT`);
+    await client.query(`ALTER TABLE leads ADD COLUMN IF NOT EXISTS custom_fields JSONB DEFAULT '{}'::jsonb`);
+  } catch (error) {
+    console.warn('[Migration] Non-fatal runtime schema check warning:', error);
+  } finally {
+    client.release();
+  }
+}
+
 export async function runMigrations() {
   console.log('[Migration] Starting PostgreSQL schema migration...');
   let schemaPath = path.join(__dirname, 'schema.sql');
@@ -27,6 +41,8 @@ export async function runMigrations() {
   } finally {
     client.release();
   }
+
+  await ensureRuntimeSchema();
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

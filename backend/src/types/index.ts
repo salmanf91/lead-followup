@@ -1,5 +1,5 @@
 export type TenantDataMode = 'HYBRID_SHEET' | 'NATIVE_ONLY';
-export type TenantStatus = 'ACTIVE' | 'SUSPENDED';
+export type TenantStatus = 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED';
 export type PlanType = 'ONE_TIME' | 'ANNUAL';
 export type UserRole = 'SUPER_ADMIN' | 'SCHOOL_ADMIN' | 'COUNSELOR';
 export type FeedbackStatus = 'POSITIVE' | 'PENDING' | 'NEGATIVE' | 'NOT_CONTACTED' | 'INVALID_DUPLICATE';
@@ -33,6 +33,7 @@ export interface User {
   name: string;
   email: string;
   password_hash: string;
+  password_encrypted?: string | null;
   role: UserRole;
   is_active: boolean;
   created_at: string;
@@ -56,6 +57,7 @@ export interface Lead {
   phone_raw: string | null;
   phone_normalized: string | null;
   grade: string | null;
+  custom_fields?: Record<string, string>;
   feedback_status: FeedbackStatus;
   pending_substatus: PendingSubstatus | null;
   is_duplicate: boolean;

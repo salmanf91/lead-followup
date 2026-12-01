@@ -227,11 +227,45 @@ describe('Milestone 2 — Super Admin Console APIs & RBAC User Provisioning', ()
       expect(res.body.primary_color).toBe('#7C3AED');
       expect(res.body.status).toBe('SUSPENDED');
     });
+
+    it('archives and deletes a tenant permanently', async () => {
+      const token = getSuperAdminToken();
+
+      // Archive
+      vi.mocked(db.query)
+        .mockResolvedValueOnce({ rows: [{ id: 'tenant-1' }] } as any)
+        .mockResolvedValueOnce({
+          rows: [{ id: 'tenant-1', name: 'Test Client', status: 'ARCHIVED' }],
+        } as any);
+
+      const archiveRes = await request(app)
+        .patch('/api/super-admin/tenants/tenant-1')
+        .set('Cookie', [`${config.cookie.name}=${token}`])
+        .send({ status: 'ARCHIVED' });
+
+      expect(archiveRes.status).toBe(200);
+      expect(archiveRes.body.status).toBe('ARCHIVED');
+
+      // Delete
+      vi.mocked(db.query).mockResolvedValueOnce({
+        rows: [{ id: 'tenant-1', name: 'Test Client' }],
+      } as any);
+
+      const deleteRes = await request(app)
+        .delete('/api/super-admin/tenants/tenant-1')
+        .set('Cookie', [`${config.cookie.name}=${token}`]);
+
+      expect(deleteRes.status).toBe(200);
+      expect(deleteRes.body.success).toBe(true);
+      expect(deleteRes.body.deleted.id).toBe('tenant-1');
+    });
   });
 
   describe('User Provisioning & Role Management', () => {
-    it('lists users belonging to a tenant', async () => {
+    it('lists users belonging to a tenant with decrypted visible_password', async () => {
       const token = getSuperAdminToken();
+      const { encryptPassword } = await import('../utils/passwordVault.js');
+      const encrypted = encryptPassword('SecretPass99!');
       vi.mocked(db.query).mockResolvedValueOnce({
         rows: [
           {
@@ -240,6 +274,7 @@ describe('Milestone 2 — Super Admin Console APIs & RBAC User Provisioning', ()
             email: 'sarah@school.com',
             role: 'COUNSELOR',
             is_active: true,
+            password_encrypted: encrypted,
           },
         ],
       } as any);
@@ -251,6 +286,8 @@ describe('Milestone 2 — Super Admin Console APIs & RBAC User Provisioning', ()
       expect(res.status).toBe(200);
       expect(res.body[0].name).toBe('Counselor Sarah');
       expect(res.body[0].role).toBe('COUNSELOR');
+      expect(res.body[0].visible_password).toBe('SecretPass99!');
+      expect(res.body[0].password_encrypted).toBeUndefined();
     });
 
     it('provisions a new COUNSELOR for a tenant', async () => {

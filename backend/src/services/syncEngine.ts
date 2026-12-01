@@ -17,6 +17,319 @@ export interface SyncResult {
   message: string;
 }
 
+const SYSTEM_IGNORED_HEADERS = new Set([
+  'id',
+  'sr . no',
+  'sr no',
+  'sr. no',
+  'ad_id',
+  'adset_id',
+  'campaign_id',
+  'form_id',
+  'is_organic',
+  'column 1',
+  'lead_status',
+]);
+
+const HEADER_SCORE_TOKENS = [
+  'full_name',
+  'fullname',
+  'phone_number',
+  'phone',
+  'created_time',
+  'lead_status',
+  'ad_name',
+  'campaign_name',
+  'form_name',
+  'is_organic',
+  'platform',
+  'follow up',
+  'followup',
+  'folow up',
+  'email',
+  'city',
+  'date',
+  'grade',
+  'feedback',
+  'remarks',
+];
+
+function isMetaSystemValue(val: string): boolean {
+  const v = (val || '').trim();
+  return /^(l|ag|as|c|f):/i.test(v);
+}
+
+function looksLikePhoneCell(val: string): boolean {
+  const v = (val || '').trim();
+  if (!v || isMetaSystemValue(v) || /^https?:/i.test(v)) return false;
+  const digits = v.replace(/\D/g, '');
+  if (digits.length < 7 || digits.length > 15) return false;
+  return /^p:/i.test(v) || /^\+?[\d\s\-()]{7,18}$/.test(v);
+}
+
+export function detectHeaderRowIndex(rows: string[][]): number {
+  let bestIdx = 0;
+  let bestScore = -1;
+  const maxCheck = Math.min(10, rows.length);
+
+  for (let r = 0; r < maxCheck; r++) {
+    const row = rows[r];
+    if (!row || row.length === 0) continue;
+
+    // Skip rows that clearly hold Meta record values or phone numbers
+    const first = (row[0] || '').trim();
+    if (/^l:/i.test(first) || row.some((cell) => /^p:\+?\d{7,}/.test((cell || '').trim()))) {
+      continue;
+    }
+
+    let score = 0;
+    for (const cell of row) {
+      const lower = (cell || '').toLowerCase().trim();
+      if (!lower) continue;
+      if (HEADER_SCORE_TOKENS.some((tok) => lower === tok || lower.includes(tok))) {
+        score++;
+      }
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestIdx = r;
+    }
+  }
+
+  return bestScore >= 2 ? bestIdx : 0;
+}
+
+export function formatCustomFieldLabel(rawHeader: string): string {
+  return rawHeader
+    .replace(/[_]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .split(' ')
+    .map((word) => (word.length > 0 ? word.charAt(0).toUpperCase() + word.slice(1) : ''))
+    .join(' ');
+}
+
+function mapHeaders(rawHeaders: string[]) {
+  const headers = rawHeaders.map((h) => h.toLowerCase().trim());
+
+  // Prioritize exact lead name headers, avoiding ad_name / campaign_name / form_name / adset_name
+  let nameIdx = headers.findIndex((h) =>
+    ['full_name', 'fullname', 'parent_name', 'student_name', 'lead_name', 'candidate_name', 'name', 'الاسم'].includes(h)
+  );
+  if (nameIdx === -1) {
+    nameIdx = headers.findIndex(
+      (h) =>
+        (h.includes('name') || h.includes('student') || h.includes('parent') || h.includes('candidate') || h.includes('اسم')) &&
+        !h.includes('ad_name') &&
+        !h.includes('adset_name') &&
+        !h.includes('campaign_name') &&
+        !h.includes('form_name') &&
+        !h.includes('tab_name') &&
+        !h.includes('sheet_name')
+    );
+  }
+
+  let phoneIdx = headers.findIndex((h) => ['phone_number', 'phone', 'mobile', 'contact_number'].includes(h));
+  if (phoneIdx === -1) {
+    phoneIdx = headers.findIndex(
+      (h) =>
+        (h.includes('phone') || h.includes('mobile') || h.includes('whatsapp') || h.includes('contact') || h.includes('هاتف') || h.includes('جوال')) &&
+        !h.includes('id')
+    );
+  }
+
+  let dateIdx = headers.findIndex((h) => ['created_time', 'created_at', 'date', 'lead_date', 'submitted_at', 'timestamp', 'تاريخ'].includes(h));
+  if (dateIdx === -1) {
+    dateIdx = headers.findIndex((h) => h.includes('date') || h.includes('created_time') || h.includes('تاريخ'));
+  }
+
+  let gradeIdx = headers.findIndex(
+    (h) =>
+      h.includes('grade') ||
+      h.includes('class') ||
+      h.includes('experience') ||
+      h.includes('enquiring') ||
+      h.includes('applying') ||
+      h.includes('program') ||
+      h.includes('course') ||
+      h.includes('role') ||
+      h.includes('service') ||
+      h.includes('صف')
+  );
+  if (gradeIdx === -1) {
+    gradeIdx = headers.findIndex((h) => h.includes('?'));
+  }
+
+  let feedbackIdx = headers.findIndex((h) => ['feedback', 'remarks', 'remark', 'outcome', 'status', 'lead_status', 'حالة'].includes(h));
+  if (feedbackIdx === -1) {
+    feedbackIdx = headers.findIndex((h) => h.includes('feedback') || h.includes('remark') || h.includes('status'));
+  }
+
+  const followup1Idx = headers.findIndex((h) => /fol{1,2}ow[\s_-]*up[\s_-]*-?[\s_-]*1|followup\s*-?\s*1|متابعة\s*1/i.test(h));
+  const followup2Idx = headers.findIndex((h) => /fol{1,2}ow[\s_-]*up[\s_-]*-?[\s_-]*2|followup\s*-?\s*2|interview|متابعة\s*2/i.test(h));
+  const followup3Idx = headers.findIndex((h) => /fol{1,2}ow[\s_-]*up[\s_-]*-?[\s_-]*3|followup\s*-?\s*3|متابعة\s*3/i.test(h));
+
+  return {
+    headers,
+    rawHeaders,
+    dateIdx,
+    nameIdx,
+    phoneIdx,
+    gradeIdx,
+    feedbackIdx,
+    followup1Idx,
+    followup2Idx,
+    followup3Idx,
+  };
+}
+
+/**
+ * Extracts normalized row values, automatically recovering when a row was appended
+ * with a shifted Meta Lead Ads / webhook schema (or appears above the header row).
+ */
+function extractRowFields(
+  row: string[],
+  rowIndex: number,
+  headerRowIndex: number,
+  mapping: ReturnType<typeof mapHeaders>
+) {
+  const {
+    headers,
+    rawHeaders,
+    dateIdx,
+    nameIdx,
+    phoneIdx,
+    gradeIdx,
+    feedbackIdx,
+    followup1Idx,
+    followup2Idx,
+    followup3Idx,
+  } = mapping;
+
+  const headerPhoneVal = phoneIdx >= 0 ? row[phoneIdx] || '' : '';
+  const headerNameVal = nameIdx >= 0 ? row[nameIdx] || '' : '';
+  const detectedPhoneIdx = row.findIndex((cell) => looksLikePhoneCell(cell));
+
+  const isShiftedRow =
+    rowIndex < headerRowIndex ||
+    (detectedPhoneIdx >= 0 &&
+      (phoneIdx === -1 ||
+        detectedPhoneIdx !== phoneIdx ||
+        isMetaSystemValue(headerPhoneVal) ||
+        isMetaSystemValue(headerNameVal)));
+
+  let rawDate = dateIdx >= 0 ? row[dateIdx] || '' : '';
+  let rawName = nameIdx >= 0 ? row[nameIdx] || '' : '';
+  let rawPhone = phoneIdx >= 0 ? row[phoneIdx] || '' : '';
+  let rawGrade = gradeIdx >= 0 ? row[gradeIdx] || '' : '';
+  let rawFeedback = feedbackIdx >= 0 ? row[feedbackIdx] || '' : '';
+  let rawF1 = followup1Idx >= 0 ? row[followup1Idx] || '' : '';
+  let rawF2 = followup2Idx >= 0 ? row[followup2Idx] || '' : '';
+  let rawF3 = followup3Idx >= 0 ? row[followup3Idx] || '' : '';
+  const customFields: Record<string, string> = {};
+
+  if (isShiftedRow && detectedPhoneIdx >= 0) {
+    // Dynamic recovery using detected phone anchor & Meta Lead Ads layout
+    rawPhone = row[detectedPhoneIdx] || '';
+    rawName = detectedPhoneIdx > 0 ? row[detectedPhoneIdx - 1] || '' : '';
+
+    // Find ISO timestamp or date cell near start
+    rawDate =
+      row.slice(0, 4).find((c) => /^\d{4}-\d{2}-\d{2}/.test((c || '').trim()) || /\b\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4}\b/.test((c || '').trim())) ||
+      '';
+
+    // Identify platform anchor (fb / ig / msg / wa)
+    const platformIdx = row.findIndex(
+      (c, idx) => idx < detectedPhoneIdx && /^(fb|ig|msg|wa|google|tiktok)$/i.test((c || '').trim())
+    );
+
+    if (platformIdx >= 0) {
+      customFields['Platform'] = row[platformIdx].trim();
+      const questionSlice = row.slice(platformIdx + 1, Math.max(platformIdx + 1, detectedPhoneIdx - 1));
+      const questionHeaders = rawHeaders.filter(
+        (h) => h.includes('?') || /grade|class|current_school|visit/i.test(h)
+      );
+
+      questionSlice.forEach((val, qIdx) => {
+        const cleanVal = (val || '').trim();
+        if (!cleanVal) return;
+        if (qIdx === 0) {
+          rawGrade = cleanVal;
+        }
+        const label = questionHeaders[qIdx]
+          ? formatCustomFieldLabel(questionHeaders[qIdx])
+          : `Form Question ${qIdx + 1}`;
+        customFields[label] = cleanVal;
+      });
+    } else if (detectedPhoneIdx >= 2) {
+      const candidateGrade = (row[detectedPhoneIdx - 2] || '').trim();
+      if (candidateGrade && !isMetaSystemValue(candidateGrade)) {
+        rawGrade = candidateGrade;
+      }
+    }
+
+    // Collect post-phone cells (email/city/lead_status/followups)
+    const afterPhone = row.slice(detectedPhoneIdx + 1);
+    const followupCandidates: string[] = [];
+    for (let i = 0; i < afterPhone.length; i++) {
+      const val = (afterPhone[i] || '').trim();
+      if (!val) continue;
+      if (/^created$/i.test(val)) {
+        rawFeedback = val;
+        continue;
+      }
+      if (/^https?:/i.test(val)) {
+        customFields['Inbox Url'] = val;
+        continue;
+      }
+      if (val.includes('@') && !customFields['Email']) {
+        customFields['Email'] = val;
+        continue;
+      }
+      // First short single-token location right after phone in Meta layout is typically city
+      if (i <= 1 && !customFields['City'] && val.length <= 35 && !/no answer|busy|interested|not looking|switch|call|visit|follow/i.test(val)) {
+        customFields['City'] = val;
+        continue;
+      }
+      followupCandidates.push(val);
+    }
+    rawF1 = followupCandidates[0] || '';
+    rawF2 = followupCandidates[1] || '';
+    rawF3 = followupCandidates[2] || '';
+  } else {
+    // Standard aligned row: capture all non-system / non-core fields into customFields
+    for (let c = 0; c < headers.length; c++) {
+      const lowerH = headers[c];
+      const rawH = rawHeaders[c];
+      const cellVal = (row[c] || '').trim();
+      if (!cellVal) continue;
+      if (c === nameIdx || c === phoneIdx || c === dateIdx || c === followup1Idx || c === followup2Idx || c === followup3Idx) {
+        continue;
+      }
+      if (SYSTEM_IGNORED_HEADERS.has(lowerH)) continue;
+      if (c === feedbackIdx && /^(created|new|open)$/i.test(cellVal)) continue;
+
+      const label = formatCustomFieldLabel(rawH);
+      if (label) {
+        customFields[label] = cellVal;
+      }
+    }
+  }
+
+  return {
+    rawDate,
+    rawName: rawName.trim(),
+    rawPhone: rawPhone.trim(),
+    rawGrade: rawGrade.trim(),
+    rawFeedback: rawFeedback.trim(),
+    rawF1: rawF1.trim(),
+    rawF2: rawF2.trim(),
+    rawF3: rawF3.trim(),
+    customFields,
+  };
+}
+
 /**
  * Executes a full synchronization cycle for a single tenant from its connected Google Sheet.
  * Accepts an optional sheetReader for dependency injection and testing.
@@ -79,30 +392,30 @@ export async function syncTenant(
         continue; // Empty tab or header only
       }
 
-      // Map headers case-insensitively
-      const headers = rows[0].map((h) => h.toLowerCase().trim());
-      const dateIdx = headers.findIndex((h) => h.includes('date') || h.includes('تاريخ'));
-      const nameIdx = headers.findIndex((h) => h.includes('name') || h.includes('student') || h.includes('parent') || h.includes('candidate') || h.includes('اسم'));
-      const phoneIdx = headers.findIndex((h) => h.includes('phone') || h.includes('mobile') || h.includes('contact') || h.includes('هاتف') || h.includes('جوال'));
-      const gradeIdx = headers.findIndex((h) => h.includes('grade') || h.includes('class') || h.includes('experience') || h.includes('role') || h.includes('service') || h.includes('صف'));
-      const feedbackIdx = headers.findIndex((h) => h.includes('feedback') || h.includes('status') || h.includes('remarks') || h.includes('remark') || h.includes('حالة'));
-      const followup1Idx = headers.findIndex((h) => /followup\s*-?\s*1|متابعة\s*1/.test(h));
-      const followup2Idx = headers.findIndex((h) => /followup\s*-?\s*2|interview|متابعة\s*2/.test(h));
-      const followup3Idx = headers.findIndex((h) => /followup\s*-?\s*3|متابعة\s*3/.test(h));
+      // Smart header detection (handles pre-header or title rows)
+      const headerRowIndex = detectHeaderRowIndex(rows);
+      const mapping = mapHeaders(rows[headerRowIndex]);
 
-      // 4. Process each row
-      for (let r = 1; r < rows.length; r++) {
+      // 4. Process every non-header row (including rows before a misplaced header)
+      for (let r = 0; r < rows.length; r++) {
+        if (r === headerRowIndex) continue;
+
         const row = rows[r];
-        const rawDate = dateIdx >= 0 ? row[dateIdx] : '';
-        const rawName = nameIdx >= 0 ? row[nameIdx] : '';
-        const rawPhone = phoneIdx >= 0 ? row[phoneIdx] : '';
-        const rawGrade = gradeIdx >= 0 ? row[gradeIdx] : '';
-        const rawFeedback = feedbackIdx >= 0 ? row[feedbackIdx] : '';
-        const rawF1 = followup1Idx >= 0 ? row[followup1Idx] : '';
-        const rawF2 = followup2Idx >= 0 ? row[followup2Idx] : '';
-        const rawF3 = followup3Idx >= 0 ? row[followup3Idx] : '';
+        if (!row || row.every((c) => !c || !c.trim())) continue;
 
-        // If row is entirely blank, skip
+        const {
+          rawDate,
+          rawName,
+          rawPhone,
+          rawGrade,
+          rawFeedback,
+          rawF1,
+          rawF2,
+          rawF3,
+          customFields,
+        } = extractRowFields(row, r, headerRowIndex, mapping);
+
+        // If core identity and followup cells are all blank, skip
         if (!rawName && !rawPhone && !rawF1 && !rawF2 && !rawF3) {
           continue;
         }
@@ -132,7 +445,6 @@ export async function syncTenant(
         const leadDate = rawDate ? parseDate(rawDate) : null;
         let firstContactAt: Date | null = null;
         if (notes.length > 0) {
-          // Earliest note date
           const sorted = [...notes].sort((a, b) => a.notedAt.getTime() - b.notedAt.getTime());
           firstContactAt = sorted[0].notedAt;
         }
@@ -158,28 +470,28 @@ export async function syncTenant(
         );
 
         let leadId: string;
+        const customFieldsJson = JSON.stringify(customFields);
 
         if (existingRes.rows.length > 0) {
           const existing = existingRes.rows[0];
           leadId = existing.id;
 
-          // Conflict resolution rule:
-          // If status was updated by web app, DO NOT overwrite feedback_status/pending_substatus from sheet
           if (existing.status_updated_by_app) {
             await query(
               `UPDATE leads
                SET parent_name = $1, phone_raw = $2, phone_normalized = $3, grade = $4,
                    lead_date = COALESCE($5, lead_date), is_duplicate = $6, sheet_row_number = $7,
-                   last_updated_at = NOW()
-               WHERE id = $8`,
+                   custom_fields = $8, last_updated_at = NOW()
+               WHERE id = $9`,
               [
-                rawName || 'Parent',
+                rawName || 'Lead',
                 rawPhone || null,
                 phoneNormalized,
                 rawGrade || null,
                 leadDate,
                 isDuplicate,
                 sheetRowNumber,
+                customFieldsJson,
                 leadId,
               ]
             );
@@ -189,10 +501,10 @@ export async function syncTenant(
                SET parent_name = $1, phone_raw = $2, phone_normalized = $3, grade = $4,
                    feedback_status = $5, pending_substatus = $6, lead_date = COALESCE($7, lead_date),
                    first_contact_at = COALESCE(first_contact_at, $8), is_duplicate = $9,
-                   sheet_row_number = $10, last_updated_at = NOW()
-               WHERE id = $11`,
+                   sheet_row_number = $10, custom_fields = $11, last_updated_at = NOW()
+               WHERE id = $12`,
               [
-                rawName || 'Parent',
+                rawName || 'Lead',
                 rawPhone || null,
                 phoneNormalized,
                 rawGrade || null,
@@ -202,6 +514,7 @@ export async function syncTenant(
                 firstContactAt,
                 isDuplicate,
                 sheetRowNumber,
+                customFieldsJson,
                 leadId,
               ]
             );
@@ -213,15 +526,15 @@ export async function syncTenant(
                tenant_id, campaign_id, external_row_hash, sheet_row_number,
                parent_name, phone_raw, phone_normalized, grade,
                feedback_status, pending_substatus, is_duplicate,
-               lead_date, first_contact_at, last_updated_at
-             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, NOW())
+               lead_date, first_contact_at, custom_fields, last_updated_at
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NOW())
              RETURNING id`,
             [
               tenantId,
               campaignId,
               rowFingerprint,
               sheetRowNumber,
-              rawName || 'Parent',
+              rawName || 'Lead',
               rawPhone || null,
               phoneNormalized,
               rawGrade || null,
@@ -230,6 +543,7 @@ export async function syncTenant(
               isDuplicate,
               leadDate,
               firstContactAt,
+              customFieldsJson,
             ]
           );
           leadId = insertRes.rows[0].id;
@@ -279,7 +593,6 @@ export async function syncTenant(
       message: `Successfully synchronized ${totalLeadsProcessed} leads across ${tabNames.length} campaigns.`,
     };
   } catch (err: any) {
-    // Record error in database
     await query(
       `UPDATE tenants
        SET last_sync_error = $1
@@ -298,24 +611,22 @@ export async function syncTenant(
  */
 export async function syncAllActiveTenants(
   sheetReader: ISheetReader = defaultSheetsService
-): Promise<{ syncedCount: number; errors: { tenantId: string; error: string }[] }> {
-  const tenantsRes = await query(
-    `SELECT id, name FROM tenants
+): Promise<{ syncedCount: number; errors: Array<{ tenantId: string; error: string }> }> {
+  const res = await query(
+    `SELECT id FROM tenants
      WHERE status = 'ACTIVE' AND data_mode = 'HYBRID_SHEET' AND google_sheet_id IS NOT NULL`
   );
 
   let syncedCount = 0;
-  const errors: { tenantId: string; error: string }[] = [];
-
-  for (const t of tenantsRes.rows) {
+  const errors: Array<{ tenantId: string; error: string }> = [];
+  for (const row of res.rows) {
     try {
-      await syncTenant(t.id, sheetReader);
+      await syncTenant(row.id, sheetReader);
       syncedCount++;
     } catch (err: any) {
-      errors.push({ tenantId: t.id, error: err.message });
+      console.error(`[SyncScheduler] Sync failed for tenant ${row.id}:`, err.message);
+      errors.push({ tenantId: row.id, error: err.message || 'Unknown sync error' });
     }
   }
-
   return { syncedCount, errors };
 }
-

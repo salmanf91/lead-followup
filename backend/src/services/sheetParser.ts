@@ -31,6 +31,8 @@ export const DEFAULT_KEYWORD_RULES: Required<KeywordRules> = {
   ],
   negative: [
     'not interested',
+    'not looking',
+    'no kids in the family',
     'dead lead',
     'dead',
     'wrong number',
@@ -54,6 +56,7 @@ export const DEFAULT_KEYWORD_RULES: Required<KeywordRules> = {
     'no answer',
     "didn't answer",
     'not answering',
+    'incoming not available',
     'busy',
     'phone closed',
     'not connecting',
@@ -217,9 +220,13 @@ export function classifyLeadStatus(
     answeredNoDecision: [...(customRules?.answeredNoDecision || []), ...DEFAULT_KEYWORD_RULES.answeredNoDecision],
   };
 
-  const combinedContent = [sheetFeedback || '', ...allNotesText].join(' ').toLowerCase();
+  const rawFbClean = (sheetFeedback || '').trim();
+  const NEUTRAL_FEEDBACK_TOKENS = new Set(['created', 'new', 'open', 'na', 'n/a', 'none', '-', '--']);
+  const effectiveFeedback = NEUTRAL_FEEDBACK_TOKENS.has(rawFbClean.toLowerCase()) ? '' : rawFbClean;
 
-  // If no feedback and zero notes -> NOT_CONTACTED
+  const combinedContent = [effectiveFeedback, ...allNotesText].join(' ').toLowerCase();
+
+  // If no meaningful feedback and zero notes -> NOT_CONTACTED
   if (!combinedContent.trim()) {
     return { feedbackStatus: 'NOT_CONTACTED', pendingSubstatus: null };
   }

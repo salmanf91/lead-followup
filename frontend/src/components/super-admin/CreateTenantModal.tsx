@@ -16,6 +16,7 @@ import {
 import { createTenant } from '../../lib/api';
 import { TenantRecord } from '../../types';
 import GoogleSheetNoticeBoard from '../common/GoogleSheetNoticeBoard';
+import PasswordInput from '../common/PasswordInput';
 
 interface Props {
   isOpen: boolean;
@@ -434,8 +435,7 @@ export default function CreateTenantModal({ isOpen, onClose, onCreated }: Props)
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Initial Temporary Password <span className="text-red-500">*</span>
                   </label>
-                  <input
-                    type="password"
+                  <PasswordInput
                     required={createAdmin}
                     value={adminPassword}
                     onChange={(e) => setAdminPassword(e.target.value)}
@@ -443,7 +443,7 @@ export default function CreateTenantModal({ isOpen, onClose, onCreated }: Props)
                     className="w-full px-3 py-2 text-xs sm:text-sm bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 focus:outline-none"
                   />
                   <p className="text-[11px] text-slate-500 mt-1">
-                    The school admin can use this password to log in directly at <code className="font-mono text-indigo-600">{slug || 'slug'}.yourplatform.com</code>.
+                    The admin can use this password to log in directly at <code className="font-mono text-indigo-600">{slug || 'slug'}.yourplatform.com</code>.
                   </p>
                 </div>
               </div>
