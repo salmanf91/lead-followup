@@ -1,5 +1,5 @@
 export type UserRole = 'SUPER_ADMIN' | 'SCHOOL_ADMIN' | 'COUNSELOR';
-export type TenantStatus = 'ACTIVE' | 'SUSPENDED';
+export type TenantStatus = 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED';
 export type PlanType = 'ONE_TIME' | 'ANNUAL';
 export type TenantDataMode = 'HYBRID_SHEET' | 'NATIVE_ONLY';
 
@@ -53,6 +53,7 @@ export interface TenantUser {
   role: 'SCHOOL_ADMIN' | 'COUNSELOR';
   is_active: boolean;
   created_at: string;
+  visible_password?: string | null;
 }
 
 export interface DashboardOverview {
@@ -157,6 +158,7 @@ export interface LeadRecord {
   phone_raw: string | null;
   phone_normalized: string | null;
   grade: string | null;
+  custom_fields?: Record<string, string> | null;
   feedback_status: 'POSITIVE' | 'PENDING' | 'NEGATIVE' | 'NOT_CONTACTED' | 'INVALID_DUPLICATE';
   pending_substatus: 'MSG_NO_REPLY' | 'CALLED_NO_ANSWER' | 'ANSWERED_NO_DECISION' | 'OTHER' | null;
   is_duplicate: boolean;

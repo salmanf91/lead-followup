@@ -4,6 +4,16 @@ import { query } from '../db/index.js';
 import { normalizePhone } from '../services/phoneNormalizer.js';
 import { dashboardCache } from '../services/dashboardCache.js';
 import { classifyLeadStatus, parseDate } from '../services/sheetParser.js';
+import { encryptPassword, decryptPassword } from '../utils/passwordVault.js';
+
+function formatCounselorRow(row: any) {
+  if (!row) return row;
+  const { password_encrypted, ...rest } = row;
+  return {
+    ...rest,
+    visible_password: decryptPassword(password_encrypted),
+  };
+}
 
 export const schoolAdminRouter = Router();
 
@@ -25,14 +35,14 @@ schoolAdminRouter.get('/users', async (req: Request, res: Response): Promise<voi
     }
 
     const usersRes = await query(
-      `SELECT id, name, email, role, is_active, created_at
+      `SELECT id, name, email, role, is_active, created_at, password_encrypted
        FROM users
        WHERE tenant_id = $1
        ORDER BY created_at ASC`,
       [targetTenantId]
     );
 
-    res.json(usersRes.rows);
+    res.json(usersRes.rows.map(formatCounselorRow));
   } catch (err: any) {
     res.status(500).json({ error: err.message || 'Failed to fetch school users' });
   }
@@ -74,15 +84,16 @@ schoolAdminRouter.post('/users', async (req: Request, res: Response): Promise<vo
     }
 
     const passwordHash = await bcrypt.hash(password, 10);
+    const passwordEncrypted = encryptPassword(password);
 
     const newUserRes = await query(
-      `INSERT INTO users (tenant_id, name, email, password_hash, role, is_active)
-       VALUES ($1, $2, $3, $4, 'COUNSELOR', true)
-       RETURNING id, name, email, role, is_active, created_at`,
-      [targetTenantId, name.trim(), email.toLowerCase().trim(), passwordHash]
+      `INSERT INTO users (tenant_id, name, email, password_hash, password_encrypted, role, is_active)
+       VALUES ($1, $2, $3, $4, $5, 'COUNSELOR', true)
+       RETURNING id, name, email, role, is_active, created_at, password_encrypted`,
+      [targetTenantId, name.trim(), email.toLowerCase().trim(), passwordHash, passwordEncrypted]
     );
 
-    res.status(201).json(newUserRes.rows[0]);
+    res.status(201).json(formatCounselorRow(newUserRes.rows[0]));
   } catch (err: any) {
     res.status(500).json({ error: err.message || 'Failed to create counselor' });
   }
@@ -130,8 +141,11 @@ schoolAdminRouter.patch('/users/:id', async (req: Request, res: Response): Promi
 
     if (typeof password === 'string' && password.length >= 6) {
       const passwordHash = await bcrypt.hash(password, 10);
+      const passwordEncrypted = encryptPassword(password);
       updates.push(`password_hash = $${valIdx++}`);
       values.push(passwordHash);
+      updates.push(`password_encrypted = $${valIdx++}`);
+      values.push(passwordEncrypted);
     }
 
     if (updates.length === 0) {
@@ -140,10 +154,10 @@ schoolAdminRouter.patch('/users/:id', async (req: Request, res: Response): Promi
     }
 
     values.push(id, targetTenantId);
-    const sql = `UPDATE users SET ${updates.join(', ')} WHERE id = $${valIdx++} AND tenant_id = $${valIdx++} RETURNING id, name, email, role, is_active`;
+    const sql = `UPDATE users SET ${updates.join(', ')} WHERE id = $${valIdx++} AND tenant_id = $${valIdx++} RETURNING id, name, email, role, is_active, password_encrypted`;
     const updateRes = await query(sql, values);
 
-    res.json({ success: true, user: updateRes.rows[0] });
+    res.json({ success: true, user: formatCounselorRow(updateRes.rows[0]) });
   } catch (err: any) {
     res.status(500).json({ error: err.message || 'Failed to update user' });
   }
@@ -483,13 +497,28 @@ schoolAdminRouter.post('/leads/import-csv', async (req: Request, res: Response):
 
       const classified = classifyLeadStatus(rawFeedback, followups, {});
 
+      // Preserve any extra fields from the CSV row into custom_fields
+      const coreKeys = new Set([
+        'srno', 'name', 'parentname', 'studentname', 'leadname', 'candidatename', 'fullname', 'customer',
+        'phone', 'phonenumber', 'mobile', 'mobilenumber', 'contact',
+        'campaign', 'campaigntab', 'tab', 'date', 'leaddate', 'entrydate',
+        'remarks', 'remark', 'feedback', 'status', 'followupstatus', 'notes',
+        'followup1', 'followup2', 'followup3', 'followup_1', 'followup_2', 'followup_3',
+      ]);
+      const customFields: Record<string, string> = {};
+      for (const [k, v] of Object.entries(row)) {
+        if (typeof v === 'string' && v.trim() && !coreKeys.has(k.toLowerCase().replace(/[^a-z0-9]/g, ''))) {
+          customFields[k] = v.trim();
+        }
+      }
+
       const insertLeadRes = await query(
         `INSERT INTO leads (
            tenant_id, campaign_id, parent_name, phone_raw, phone_normalized,
-           grade, feedback_status, pending_substatus, is_duplicate, lead_date,
+           grade, custom_fields, feedback_status, pending_substatus, is_duplicate, lead_date,
            status_updated_by_app
          )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, false)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, false)
          RETURNING id`,
         [
           targetTenantId,
@@ -498,6 +527,7 @@ schoolAdminRouter.post('/leads/import-csv', async (req: Request, res: Response):
           rawPhone || null,
           phoneNorm,
           grade,
+          JSON.stringify(customFields),
           classified.feedbackStatus,
           classified.pendingSubstatus,
           isDuplicate,
@@ -596,6 +626,7 @@ schoolAdminRouter.get('/leads/export-csv', async (req: Request, res: Response): 
         l.phone_raw,
         l.phone_normalized,
         l.grade,
+        l.custom_fields,
         l.feedback_status,
         l.pending_substatus,
         l.is_duplicate,
@@ -621,6 +652,19 @@ schoolAdminRouter.get('/leads/export-csv', async (req: Request, res: Response): 
       return `"${str}"`;
     };
 
+    const customFieldKeys: string[] = [];
+    const customKeySet = new Set<string>();
+    for (const lead of leadsRes.rows) {
+      if (lead.custom_fields && typeof lead.custom_fields === 'object') {
+        for (const k of Object.keys(lead.custom_fields)) {
+          if (!customKeySet.has(k)) {
+            customKeySet.add(k);
+            customFieldKeys.push(k);
+          }
+        }
+      }
+    }
+
     const headers = [
       'Lead ID',
       'Campaign',
@@ -635,11 +679,13 @@ schoolAdminRouter.get('/leads/export-csv', async (req: Request, res: Response): 
       'First Contact At',
       'Last Updated At',
       'Follow-Up Notes',
+      ...customFieldKeys,
     ];
 
     const csvLines = [headers.map(escapeCsv).join(',')];
 
     for (const lead of leadsRes.rows) {
+      const cf = lead.custom_fields && typeof lead.custom_fields === 'object' ? lead.custom_fields : {};
       const row = [
         lead.id,
         lead.campaign,
@@ -654,6 +700,7 @@ schoolAdminRouter.get('/leads/export-csv', async (req: Request, res: Response): 
         lead.first_contact_at ? new Date(lead.first_contact_at).toISOString() : '',
         lead.last_updated_at ? new Date(lead.last_updated_at).toISOString() : '',
         lead.all_notes || '',
+        ...customFieldKeys.map((k) => cf[k] || ''),
       ];
       csvLines.push(row.map(escapeCsv).join(','));
     }

@@ -48,7 +48,7 @@ export default function EditTenantModal({ tenant, isOpen, onClose, onUpdated }: 
   const [logoUrl, setLogoUrl] = useState(tenant.logo_url || '');
   const [primaryColor, setPrimaryColor] = useState(tenant.primary_color || '#1E3A8A');
   const [timezone, setTimezone] = useState(tenant.timezone || 'Asia/Riyadh');
-  const [status, setStatus] = useState<'ACTIVE' | 'SUSPENDED'>(tenant.status);
+  const [status, setStatus] = useState<'ACTIVE' | 'SUSPENDED' | 'ARCHIVED'>(tenant.status);
   const [dataMode, setDataMode] = useState<'HYBRID_SHEET' | 'NATIVE_ONLY'>(tenant.data_mode);
   const [googleSheetId, setGoogleSheetId] = useState(tenant.google_sheet_id || '');
   const [enableSheetWriteback, setEnableSheetWriteback] = useState(tenant.enable_sheet_writeback);
@@ -154,11 +154,14 @@ export default function EditTenantModal({ tenant, isOpen, onClose, onUpdated }: 
                   className={`w-full px-3.5 py-2 text-xs sm:text-sm font-semibold border rounded-xl focus:outline-none transition ${
                     status === 'ACTIVE'
                       ? 'border-emerald-300 bg-emerald-50/80 text-emerald-800'
+                      : status === 'ARCHIVED'
+                      ? 'border-slate-300 bg-slate-100 text-slate-700'
                       : 'border-amber-300 bg-amber-50/80 text-amber-800'
                   }`}
                 >
-                  <option value="ACTIVE">ACTIVE (Accepting Logins & Traffic)</option>
-                  <option value="SUSPENDED">SUSPENDED (Portal Inactive)</option>
+                  <option value="ACTIVE">ACTIVE (Accepting Logins & Sync)</option>
+                  <option value="SUSPENDED">SUSPENDED (Temporarily Paused)</option>
+                  <option value="ARCHIVED">ARCHIVED (Archived & Hidden from Sync)</option>
                 </select>
               </div>
             </div>

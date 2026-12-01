@@ -241,6 +241,74 @@ describe('Milestone 3 — Hybrid Sync Engine & KPI Aggregation', () => {
       expect(res.success).toBe(true);
       expect(res.leadsProcessed).toBe(1);
     });
+
+    it('detects misplaced header rows, avoids ad_name collision, parses shifted Meta rows, and captures multi-tab custom fields', async () => {
+      const insertedLeads: any[] = [];
+      vi.mocked(db.query).mockImplementation(async (sql: string, params?: any[]) => {
+        if (sql.includes('SELECT * FROM tenants')) {
+          return {
+            rows: [
+              {
+                id: testTenantId,
+                name: 'Nitte Test',
+                status: 'ACTIVE',
+                data_mode: 'HYBRID_SHEET',
+                google_sheet_id: 'sheet-id',
+                keyword_rules: {},
+              },
+            ],
+          } as any;
+        }
+        if (sql.includes('INSERT INTO campaigns')) {
+          return { rows: [{ id: 'camp-nis' }] } as any;
+        }
+        if (sql.includes('INSERT INTO leads')) {
+          insertedLeads.push(params);
+          return { rows: [{ id: `lead-${insertedLeads.length}` }] } as any;
+        }
+        return { rows: [] } as any;
+      });
+
+      const mockReader: ISheetReader = {
+        async getSpreadsheetTabs() {
+          return ['NIS', 'KG'];
+        },
+        async getSheetData(_id, tabName) {
+          if (tabName === 'NIS') {
+            return [
+              // Row 0 sits above headers (shifted without Sr. NO)
+              ['l:1539', '2026-11-17T22:53:22-05:00', 'ag:1', 'school-ad', 'as:1', 'adset', 'c:1', 'camp', 'f:1', 'form', 'false', 'ig', 'grade_8', 'Lalitha Manju', 'p:+917483048402', '', 'Bengaluru', '', '', 'CREATED', 'Number busy'],
+              // Actual header row is Row 1
+              ['id', 'Sr . NO ', 'created_time', 'ad_id', 'ad_name', 'adset_id', 'adset_name', 'campaign_id', 'campaign_name', 'form_id', 'form_name', 'is_organic', 'platform', 'which_grade_are_you_enquiring_about_for_2027–28?', 'full_name', 'phone_number', 'email', 'city', 'inbox_url', 'lead_status', 'FOLLOW UP - 1', 'FOLOW UP - 2'],
+              // Row 2 follows Row 1 headers
+              ['', '1', '2026-11-16T11:17:52-05:00', 'ag:1', 'school-ad', 'as:1', 'adset', 'c:1', 'camp', 'f:1', 'form', 'false', 'ig', 'grade_5', 'Raghu Reddy', 'p:+919986181439', 'raghu@example.com', 'Bengaluru', '', 'CREATED', '', ''],
+            ];
+          }
+          // KG tab with mixed schema row (R0 headers, R1 standard, R2 Meta-shifted)
+          return [
+            ['id', 'is_organic', 'platform', 'which_class_are_you_applying_for?', 'when_would_you_like_to_visit_the_school?', 'full_name', 'phone_number', 'city', 'lead_status', 'FOLLOW UP - 1'],
+            ['l:1', 'false', 'fb', 'lkg', 'just_exploring_', 'Amala Sabu', 'p:+919567531939', 'Perintalmanna', '', 'No Answer'],
+            ['l:2', '2026-12-01T00:04:07-05:00', 'ag:2', 'kg-offer', 'as:2', 'nis-kg-earlybird', 'c:2', 'nis-kg-camp', 'CREATED', 'f:2', 'kg-form', 'false', 'ig', 'nursery', 'this_week', 'SaLmAN', 'p:+918971728901', 'Bengaluru', 'Not interested'],
+          ];
+        },
+      };
+
+      const res = await syncTenant(testTenantId, mockReader);
+      expect(res.success).toBe(true);
+      expect(res.leadsProcessed).toBe(4);
+      // Verify pre-header row (Lalitha Manju), Raghu Reddy (untouched CREATED -> NOT_CONTACTED), Amala Sabu, and shifted KG row (SaLmAN)
+      expect(insertedLeads[0][4]).toBe('Lalitha Manju');
+      expect(insertedLeads[0][5]).toBe('p:+917483048402');
+      expect(insertedLeads[1][4]).toBe('Raghu Reddy');
+      expect(insertedLeads[1][8]).toBe('NOT_CONTACTED');
+      expect(insertedLeads[2][4]).toBe('Amala Sabu');
+      expect(insertedLeads[3][4]).toBe('SaLmAN');
+      expect(insertedLeads[3][5]).toBe('p:+918971728901');
+      expect(insertedLeads[3][7]).toBe('nursery');
+      expect(insertedLeads[3][8]).toBe('NEGATIVE');
+      expect(JSON.parse(insertedLeads[1][13]).City).toBe('Bengaluru');
+      expect(JSON.parse(insertedLeads[3][13]).City).toBe('Bengaluru');
+    });
   });
 
   describe('4. In-Memory LRU Cache', () => {

@@ -19,10 +19,16 @@ import {
   ArrowRight,
   Database,
   TrendingUp,
+  Edit3,
+  Archive,
+  RotateCcw,
+  Trash2,
 } from 'lucide-react';
-import { getTenants, triggerTenantSync, impersonateTenant } from '../../lib/api';
+import { getTenants, triggerTenantSync, updateTenant, deleteTenant } from '../../lib/api';
 import { TenantRecord, AuthUser } from '../../types';
 import CreateTenantModal from './CreateTenantModal';
+import EditTenantModal from './EditTenantModal';
+import TenantUsersModal from './TenantUsersModal';
 import ChilliPagesLogo from '../common/ChilliPagesLogo';
 
 interface Props {
@@ -34,7 +40,6 @@ interface Props {
 export default function SuperAdminDashboard({
   currentUser,
   onLogout,
-  onImpersonateSuccess,
 }: Props) {
   const [tenants, setTenants] = useState<TenantRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -42,14 +47,18 @@ export default function SuperAdminDashboard({
 
   // Filters & Search
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'SUSPENDED'>('ALL');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED'>('ALL');
 
   // Modal dialog states
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [editingTenant, setEditingTenant] = useState<TenantRecord | null>(null);
+  const [managingUsersTenant, setManagingUsersTenant] = useState<TenantRecord | null>(null);
+  const [deletingTenant, setDeletingTenant] = useState<TenantRecord | null>(null);
+  const [deletingInFlight, setDeletingInFlight] = useState(false);
 
   // In-flight action states
   const [syncingId, setSyncingId] = useState<string | null>(null);
-  const [viewingId, setViewingId] = useState<string | null>(null);
+  const [archivingId, setArchivingId] = useState<string | null>(null);
   const [bannerNotice, setBannerNotice] = useState<string | null>(null);
 
   const fetchTenants = async () => {
@@ -59,7 +68,7 @@ export default function SuperAdminDashboard({
       const data = await getTenants();
       setTenants(data);
     } catch (err: any) {
-      setError(err.message || 'Failed to fetch schools');
+      setError(err.message || 'Failed to fetch clients');
     } finally {
       setLoading(false);
     }
@@ -82,24 +91,46 @@ export default function SuperAdminDashboard({
     }
   };
 
-  const handleViewClient = async (tenant: TenantRecord) => {
-    setViewingId(tenant.id);
+  const handleViewClient = (tenant: TenantRecord) => {
+    const viewUrl = `${window.location.origin}/?tenant=${encodeURIComponent(tenant.slug)}`;
+    window.open(viewUrl, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleArchiveToggle = async (tenant: TenantRecord) => {
+    const nextStatus = tenant.status === 'ARCHIVED' ? 'ACTIVE' : 'ARCHIVED';
+    setArchivingId(tenant.id);
     try {
-      await impersonateTenant(tenant.id);
+      const updated = await updateTenant(tenant.id, { status: nextStatus });
+      setTenants(tenants.map((t) => (t.id === updated.id ? { ...t, ...updated } : t)));
       setBannerNotice(
-        `Viewing client "${tenant.name}". You have full Super Admin access to import CSV data, view leads, and review campaign metrics.`
+        nextStatus === 'ARCHIVED'
+          ? `Client "${tenant.name}" archived. Switch to the "Archived" filter tab anytime to restore or permanently delete it.`
+          : `Client "${tenant.name}" restored to Active status.`
       );
-      if (onImpersonateSuccess) {
-        onImpersonateSuccess(tenant.slug);
-      }
     } catch (err: any) {
-      alert(`Failed to open client view: ${err.message}`);
+      alert(`Failed to update client status: ${err.message}`);
     } finally {
-      setViewingId(null);
+      setArchivingId(null);
     }
   };
 
-  // Filtered list
+  const handleConfirmDelete = async () => {
+    if (!deletingTenant) return;
+    setDeletingInFlight(true);
+    try {
+      await deleteTenant(deletingTenant.id);
+      setTenants(tenants.filter((t) => t.id !== deletingTenant.id));
+      setBannerNotice(`Client "${deletingTenant.name}" and all associated data deleted permanently.`);
+      setDeletingTenant(null);
+    } catch (err: any) {
+      alert(`Delete failed: ${err.message}`);
+    } finally {
+      setDeletingInFlight(false);
+    }
+  };
+
+  // Filtered list (ALL excludes ARCHIVED so archive actually clears the active directory)
+  const archivedCount = tenants.filter((t) => t.status === 'ARCHIVED').length;
   const filteredTenants = tenants.filter((t) => {
     const matchesSearch =
       t.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -107,7 +138,7 @@ export default function SuperAdminDashboard({
       (t.dashboard_title && t.dashboard_title.toLowerCase().includes(search.toLowerCase()));
 
     const matchesStatus =
-      statusFilter === 'ALL' ? true : t.status === statusFilter;
+      statusFilter === 'ALL' ? t.status !== 'ARCHIVED' : t.status === statusFilter;
 
     return matchesSearch && matchesStatus;
   });
@@ -350,8 +381,8 @@ export default function SuperAdminDashboard({
             </div>
 
             {/* Segmented Filter Pills */}
-            <div className="flex items-center bg-slate-100/90 p-1 rounded-xl text-xs border border-slate-200/70">
-              {(['ALL', 'ACTIVE', 'SUSPENDED'] as const).map((s) => (
+            <div className="flex flex-wrap items-center bg-slate-100/90 p-1 rounded-xl text-xs border border-slate-200/70">
+              {(['ALL', 'ACTIVE', 'SUSPENDED', 'ARCHIVED'] as const).map((s) => (
                 <button
                   key={s}
                   onClick={() => setStatusFilter(s)}
@@ -361,7 +392,13 @@ export default function SuperAdminDashboard({
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  {s === 'ALL' ? 'All Clients' : s === 'ACTIVE' ? 'Active' : 'Suspended'}
+                  {s === 'ALL'
+                    ? 'All Clients'
+                    : s === 'ACTIVE'
+                    ? 'Active'
+                    : s === 'SUSPENDED'
+                    ? 'Suspended'
+                    : `Archived (${archivedCount})`}
                 </button>
               ))}
             </div>
@@ -467,12 +504,18 @@ export default function SuperAdminDashboard({
                         className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold shrink-0 ${
                           t.status === 'ACTIVE'
                             ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/80'
+                            : t.status === 'ARCHIVED'
+                            ? 'bg-slate-100 text-slate-600 border border-slate-200'
                             : 'bg-amber-50 text-amber-700 border border-amber-200/80'
                         }`}
                       >
                         <span
                           className={`w-1.5 h-1.5 rounded-full ${
-                            t.status === 'ACTIVE' ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'
+                            t.status === 'ACTIVE'
+                              ? 'bg-emerald-500 animate-pulse'
+                              : t.status === 'ARCHIVED'
+                              ? 'bg-slate-400'
+                              : 'bg-amber-500'
                           }`}
                         />
                         {t.status}
@@ -571,32 +614,73 @@ export default function SuperAdminDashboard({
                   </div>
 
                   {/* Card Action Footer */}
-                  <div className="px-5 py-3.5 bg-slate-50/80 border-t border-slate-200/80 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5">
-                      {t.data_mode === 'HYBRID_SHEET' ? (
+                  <div className="px-4 py-3.5 bg-slate-50/80 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {/* Direct Edit Settings Button */}
+                      <button
+                        onClick={() => setEditingTenant(t)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:text-[#10457C] bg-white hover:bg-[#F0F5FA] rounded-xl border border-slate-200/80 shadow-2xs transition"
+                        title="Edit client settings, sheet config & branding"
+                      >
+                        <Edit3 className="w-3 h-3 text-[#10457C]" />
+                        <span>Edit</span>
+                      </button>
+
+                      {/* Users Management Button */}
+                      <button
+                        onClick={() => setManagingUsersTenant(t)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:text-[#10457C] bg-white hover:bg-[#F0F5FA] rounded-xl border border-slate-200/80 shadow-2xs transition"
+                        title="Manage user accounts & view passwords"
+                      >
+                        <Users className="w-3 h-3 text-[#10457C]" />
+                        <span>Users</span>
+                      </button>
+
+                      {/* Sync Button */}
+                      {t.data_mode === 'HYBRID_SHEET' && t.status === 'ACTIVE' && (
                         <button
                           onClick={() => handleSyncNow(t.id)}
                           disabled={syncingId === t.id}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 hover:text-[#10457C] bg-white hover:bg-[#F0F5FA] rounded-xl border border-slate-200/80 transition disabled:opacity-50 shadow-2xs"
+                          className="p-1.5 text-slate-600 hover:text-[#10457C] bg-white hover:bg-[#F0F5FA] rounded-xl border border-slate-200/80 transition disabled:opacity-50 shadow-2xs"
                           title="Trigger immediate Google Sheet sync"
                         >
-                          <RefreshCw className={`w-3 h-3 ${syncingId === t.id ? 'animate-spin text-[#10457C]' : ''}`} />
-                          <span>{syncingId === t.id ? 'Syncing...' : 'Sync'}</span>
+                          <RefreshCw className={`w-3.5 h-3.5 ${syncingId === t.id ? 'animate-spin text-[#10457C]' : ''}`} />
                         </button>
-                      ) : (
-                        <span className="text-[11px] text-slate-400 font-medium">Ready to manage</span>
                       )}
+
+                      {/* Archive / Restore Button */}
+                      <button
+                        onClick={() => handleArchiveToggle(t)}
+                        disabled={archivingId === t.id}
+                        className="p-1.5 text-slate-500 hover:text-amber-700 bg-white hover:bg-amber-50 rounded-xl border border-slate-200/80 transition disabled:opacity-50 shadow-2xs"
+                        title={t.status === 'ARCHIVED' ? 'Restore client to Active' : 'Archive client'}
+                      >
+                        {t.status === 'ARCHIVED' ? (
+                          <RotateCcw className="w-3.5 h-3.5 text-emerald-600" />
+                        ) : (
+                          <Archive className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+
+                      {/* Delete Client Button */}
+                      <button
+                        onClick={() => setDeletingTenant(t)}
+                        className="p-1.5 text-slate-400 hover:text-rose-600 bg-white hover:bg-rose-50 rounded-xl border border-slate-200/80 transition shadow-2xs"
+                        title="Delete client"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
 
-                    {/* View Client Workspace Action */}
+                    {/* View Client Workspace Action (Opens in New Tab) */}
                     <button
                       onClick={() => handleViewClient(t)}
-                      disabled={viewingId === t.id || t.status !== 'ACTIVE'}
-                      className="group/btn inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-[#10457C] hover:bg-[#0A2B4E] rounded-xl shadow-xs transition-all active:scale-95 disabled:opacity-50"
-                      title="View client workspace, manage settings, users, and import CSV data"
+                      disabled={t.status !== 'ACTIVE'}
+                      className="group/btn inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-[#10457C] hover:bg-[#0A2B4E] rounded-xl shadow-xs transition-all active:scale-95 disabled:opacity-50"
+                      title="Open client workspace in a new browser tab"
                     >
                       <Eye className="w-3.5 h-3.5 text-sky-300" />
-                      <span>{viewingId === t.id ? 'Opening...' : 'View'}</span>
+                      <span>View</span>
                       <ArrowRight className="w-3.5 h-3.5 text-sky-200 transition-transform group-hover/btn:translate-x-0.5" />
                     </button>
                   </div>
@@ -616,6 +700,83 @@ export default function SuperAdminDashboard({
           setBannerNotice(`Client "${newTenant.name}" provisioned successfully!`);
         }}
       />
+
+      {editingTenant && (
+        <EditTenantModal
+          tenant={editingTenant}
+          isOpen={true}
+          onClose={() => setEditingTenant(null)}
+          onUpdated={(updated) => {
+            setTenants(tenants.map((t) => (t.id === updated.id ? { ...t, ...updated } : t)));
+            setBannerNotice(`Client "${updated.name}" updated successfully!`);
+          }}
+        />
+      )}
+
+      {managingUsersTenant && (
+        <TenantUsersModal
+          tenant={managingUsersTenant}
+          isOpen={true}
+          onClose={() => setManagingUsersTenant(null)}
+          onUserCountChanged={fetchTenants}
+        />
+      )}
+
+      {deletingTenant && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-md w-full p-6 space-y-4 animate-in fade-in zoom-in-95">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Remove Client: {deletingTenant.name}?
+                </h3>
+                <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                  Deleting permanently removes all campaigns, leads, follow-up notes, and user logins for{' '}
+                  <strong className="text-slate-700">{deletingTenant.name}</strong>. You can archive it instead to preserve historical data safely.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setDeletingTenant(null)}
+                disabled={deletingInFlight}
+                className="px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition"
+              >
+                Cancel
+              </button>
+              {deletingTenant.status !== 'ARCHIVED' && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const target = deletingTenant;
+                    setDeletingTenant(null);
+                    await handleArchiveToggle(target);
+                  }}
+                  disabled={deletingInFlight}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-xl transition"
+                >
+                  <Archive className="w-3.5 h-3.5" />
+                  <span>Archive Instead</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleConfirmDelete}
+                disabled={deletingInFlight}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-xl shadow-xs transition disabled:opacity-50"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{deletingInFlight ? 'Deleting...' : 'Delete Permanently'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Footer */}
       <footer className="py-6 text-center text-xs text-slate-400 border-t border-slate-200/90 bg-white">

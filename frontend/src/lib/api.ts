@@ -107,6 +107,18 @@ export async function updateTenant(tenantId: string, payload: any): Promise<Tena
   return data;
 }
 
+export async function deleteTenant(tenantId: string): Promise<{ success: boolean; message: string }> {
+  const res = await fetch(`${API_BASE}/super-admin/tenants/${tenantId}`, {
+    method: 'DELETE',
+    credentials: 'include',
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data.error || 'Failed to delete client');
+  }
+  return data;
+}
+
 export async function getTenantUsers(tenantId: string): Promise<TenantUser[]> {
   const res = await fetch(`${API_BASE}/super-admin/tenants/${tenantId}/users`, {
     credentials: 'include',
@@ -188,13 +200,20 @@ export async function getServiceAccountInfo(): Promise<{ serviceAccountEmail: st
 
 // ================= Dashboard Analytics APIs =================
 
-export async function getDashboardOverview(campaignId?: string, fresh = false): Promise<DashboardOverview> {
+export async function getDashboardOverview(
+  campaignId?: string,
+  fresh = false,
+  tenantId?: string
+): Promise<DashboardOverview> {
   const params = new URLSearchParams();
   if (campaignId && campaignId !== 'ALL') {
     params.set('campaignId', campaignId);
   }
   if (fresh) {
     params.set('fresh', 'true');
+  }
+  if (tenantId) {
+    params.set('tenantId', tenantId);
   }
 
   const qs = params.toString() ? `?${params.toString()}` : '';
@@ -208,8 +227,11 @@ export async function getDashboardOverview(campaignId?: string, fresh = false): 
   return res.json();
 }
 
-export async function getDashboardCampaigns(): Promise<Array<{ id: string; tab_name: string; display_order: number }>> {
-  const res = await fetch(`${API_BASE}/dashboard/campaigns`, {
+export async function getDashboardCampaigns(
+  tenantId?: string
+): Promise<Array<{ id: string; tab_name: string; display_order: number }>> {
+  const qs = tenantId ? `?tenantId=${encodeURIComponent(tenantId)}` : '';
+  const res = await fetch(`${API_BASE}/dashboard/campaigns${qs}`, {
     credentials: 'include',
   });
   if (!res.ok) {
@@ -218,10 +240,12 @@ export async function getDashboardCampaigns(): Promise<Array<{ id: string; tab_n
   return res.json();
 }
 
-export async function triggerSchoolSync(): Promise<{ success: boolean; message: string }> {
+export async function triggerSchoolSync(tenantId?: string): Promise<{ success: boolean; message: string }> {
   const res = await fetch(`${API_BASE}/dashboard/sync-now`, {
     method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
     credentials: 'include',
+    body: JSON.stringify(tenantId ? { tenantId } : {}),
   });
   const data = await res.json();
   if (!res.ok) {
@@ -243,6 +267,7 @@ export async function getLeads(params: {
   order?: 'asc' | 'desc';
   page?: number;
   limit?: number;
+  tenantId?: string;
 }): Promise<import('../types').LeadsListResponse> {
   const query = new URLSearchParams();
   if (params.campaignId && params.campaignId !== 'ALL') query.set('campaignId', params.campaignId);
@@ -255,6 +280,7 @@ export async function getLeads(params: {
   if (params.order) query.set('order', params.order);
   if (params.page) query.set('page', params.page.toString());
   if (params.limit) query.set('limit', params.limit.toString());
+  if (params.tenantId) query.set('tenantId', params.tenantId);
 
   const qs = query.toString() ? `?${query.toString()}` : '';
   const res = await fetch(`${API_BASE}/leads${qs}`, {
@@ -267,10 +293,29 @@ export async function getLeads(params: {
   return res.json();
 }
 
+export async function getLeadFilters(params: {
+  campaignId?: string;
+  tenantId?: string;
+}): Promise<{ grades: string[] }> {
+  const query = new URLSearchParams();
+  if (params.campaignId && params.campaignId !== 'ALL') query.set('campaignId', params.campaignId);
+  if (params.tenantId) query.set('tenantId', params.tenantId);
+  const qs = query.toString() ? `?${query.toString()}` : '';
+  const res = await fetch(`${API_BASE}/leads/filters${qs}`, {
+    credentials: 'include',
+  });
+  if (!res.ok) {
+    return { grades: [] };
+  }
+  return res.json();
+}
+
 export async function getLeadDetails(
-  id: string
+  id: string,
+  tenantId?: string
 ): Promise<{ lead: import('../types').LeadRecord; notes: import('../types').LeadNote[] }> {
-  const res = await fetch(`${API_BASE}/leads/${id}`, {
+  const qs = tenantId ? `?tenantId=${encodeURIComponent(tenantId)}` : '';
+  const res = await fetch(`${API_BASE}/leads/${id}${qs}`, {
     credentials: 'include',
   });
   if (!res.ok) {
@@ -287,6 +332,7 @@ export async function addLeadNote(
     noteText: string;
     feedbackStatus?: string;
     pendingSubstatus?: string;
+    tenantId?: string;
   }
 ): Promise<{ success: boolean; note: import('../types').LeadNote; lead: import('../types').LeadRecord }> {
   const res = await fetch(`${API_BASE}/leads/${id}/notes`, {
@@ -307,6 +353,7 @@ export async function updateLeadStatus(
   payload: {
     feedbackStatus: string;
     pendingSubstatus?: string;
+    tenantId?: string;
   }
 ): Promise<{ success: boolean; lead: import('../types').LeadRecord }> {
   const res = await fetch(`${API_BASE}/leads/${id}/status`, {
@@ -324,8 +371,9 @@ export async function updateLeadStatus(
 
 // ================= School Admin APIs =================
 
-export async function getSchoolCounselors(): Promise<import('../types').TenantUser[]> {
-  const res = await fetch(`${API_BASE}/school-admin/users`, {
+export async function getSchoolCounselors(tenantId?: string): Promise<import('../types').TenantUser[]> {
+  const qs = tenantId ? `?tenantId=${encodeURIComponent(tenantId)}` : '';
+  const res = await fetch(`${API_BASE}/school-admin/users${qs}`, {
     credentials: 'include',
   });
   if (!res.ok) {
@@ -338,6 +386,7 @@ export async function createSchoolCounselor(payload: {
   name: string;
   email: string;
   password: string;
+  tenantId?: string;
 }): Promise<import('../types').TenantUser> {
   const res = await fetch(`${API_BASE}/school-admin/users`, {
     method: 'POST',
@@ -354,7 +403,7 @@ export async function createSchoolCounselor(payload: {
 
 export async function updateSchoolCounselor(
   id: string,
-  payload: { is_active?: boolean; password?: string }
+  payload: { is_active?: boolean; password?: string; tenantId?: string }
 ): Promise<{ success: boolean; user: import('../types').TenantUser }> {
   const res = await fetch(`${API_BASE}/school-admin/users/${id}`, {
     method: 'PATCH',
@@ -371,13 +420,14 @@ export async function updateSchoolCounselor(
 
 export async function importLeadsCsv(
   csvText: string,
-  campaignName?: string
+  campaignName?: string,
+  tenantId?: string
 ): Promise<{ success: boolean; totalProcessed: number; importedCount: number; duplicateCount: number }> {
   const res = await fetch(`${API_BASE}/school-admin/leads/import-csv`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     credentials: 'include',
-    body: JSON.stringify({ csvText, campaignName }),
+    body: JSON.stringify({ csvText, campaignName, ...(tenantId ? { tenantId } : {}) }),
   });
   const data = await res.json();
   if (!res.ok) {
@@ -386,10 +436,11 @@ export async function importLeadsCsv(
   return data;
 }
 
-export function getExportLeadsCsvUrl(campaignId?: string, status?: string): string {
+export function getExportLeadsCsvUrl(campaignId?: string, status?: string, tenantId?: string): string {
   const query = new URLSearchParams();
   if (campaignId && campaignId !== 'ALL') query.set('campaignId', campaignId);
   if (status && status !== 'ALL') query.set('status', status);
+  if (tenantId) query.set('tenantId', tenantId);
   const qs = query.toString() ? `?${query.toString()}` : '';
   return `${API_BASE}/school-admin/leads/export-csv${qs}`;
 }

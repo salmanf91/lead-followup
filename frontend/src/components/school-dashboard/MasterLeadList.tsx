@@ -1,12 +1,13 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { LeadRecord, LeadsListResponse } from '../../types';
-import { getLeads } from '../../lib/api';
+import { getLeads, getLeadFilters } from '../../lib/api';
 
 interface MasterLeadListProps {
   selectedCampaignId?: string;
   selectedStatus?: string;
+  tenantId?: string;
   onSelectLead: (leadId: string) => void;
   onOpenCsvImport?: () => void;
   refreshTrigger?: number;
@@ -28,9 +29,41 @@ export function formatGrade(raw?: string | null): string {
   return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
 }
 
+const HIDDEN_TABLE_CUSTOM_KEYS = new Set([
+  'ad name',
+  'adset name',
+  'campaign name',
+  'form name',
+  'inbox url',
+  'lead status',
+  'grade',
+]);
+
+function formatCustomValue(val?: string | null): string {
+  if (!val) return '—';
+  const cleaned = val.replace(/_/g, ' ').trim();
+  if (!cleaned) return '—';
+  return cleaned;
+}
+
+function formatShortHeader(key: string): string {
+  if (key.length <= 24) return key;
+  const cleaned = key
+    .replace(/^which\s+/i, '')
+    .replace(/^when\s+would\s+you\s+like\s+to\s+/i, '')
+    .replace(/\s+are\s+you\s+(applying|enquiring\s+about)\s+for.*/i, '')
+    .replace(/\?$/, '')
+    .trim();
+  if (cleaned.length > 26) {
+    return `${cleaned.slice(0, 24)}…`;
+  }
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+}
+
 export default function MasterLeadList({
   selectedCampaignId,
   selectedStatus: initialStatus = 'ALL',
+  tenantId,
   onSelectLead,
   onOpenCsvImport,
   refreshTrigger = 0,
@@ -42,6 +75,7 @@ export default function MasterLeadList({
   const [limit] = useState<number>(20);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const [availableGrades, setAvailableGrades] = useState<string[]>([]);
 
   // Filters State
   const [statusFilter, setStatusFilter] = useState<string>(initialStatus);
@@ -50,6 +84,25 @@ export default function MasterLeadList({
   const [coldOnly, setColdOnly] = useState<boolean>(false);
   const [sortBy, setSortBy] = useState<string>('lead_date');
   const [order, setOrder] = useState<'asc' | 'desc'>('desc');
+
+  // Reset grade filter when switching campaign tabs
+  useEffect(() => {
+    setGradeFilter('ALL');
+    setPage(1);
+  }, [selectedCampaignId]);
+
+  // Fetch dynamic segment/grade filter options for this tab/tenant
+  useEffect(() => {
+    let active = true;
+    getLeadFilters({ campaignId: selectedCampaignId, tenantId })
+      .then((res) => {
+        if (active) setAvailableGrades(res.grades || []);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [selectedCampaignId, tenantId, refreshTrigger]);
 
   // Update status filter when parent prop changes (e.g. user clicked a segment in the feedback split bar)
   useEffect(() => {
@@ -74,6 +127,7 @@ export default function MasterLeadList({
       order,
       page,
       limit,
+      tenantId,
     })
       .then((data: LeadsListResponse) => {
         if (!active) return;
@@ -92,7 +146,30 @@ export default function MasterLeadList({
     return () => {
       active = false;
     };
-  }, [selectedCampaignId, statusFilter, gradeFilter, coldOnly, searchQuery, sortBy, order, page, limit, refreshTrigger]);
+  }, [selectedCampaignId, statusFilter, gradeFilter, coldOnly, searchQuery, sortBy, order, page, limit, tenantId, refreshTrigger]);
+
+  // Discover dynamic custom fields present in the current tab/page
+  const dynamicColumns = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const lead of leads) {
+      const cf = lead.custom_fields;
+      if (!cf || typeof cf !== 'object') continue;
+      for (const [k, v] of Object.entries(cf)) {
+        if (!v || !String(v).trim()) continue;
+        const lower = k.toLowerCase().trim();
+        if (HIDDEN_TABLE_CUSTOM_KEYS.has(lower)) continue;
+        // Skip repeating primary grade column if it matches lead.grade verbatim
+        if (lead.grade && String(v).trim() === lead.grade.trim() && /grade|class|applying_for|enquiring/i.test(lower)) {
+          continue;
+        }
+        counts.set(k, (counts.get(k) || 0) + 1);
+      }
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 4)
+      .map(([k]) => k);
+  }, [leads]);
 
   const handleResetFilters = () => {
     setStatusFilter('ALL');
@@ -233,7 +310,7 @@ export default function MasterLeadList({
                 setSearchQuery(e.target.value);
                 setPage(1);
               }}
-              placeholder="Search parent name, phone, or notes..."
+              placeholder="Search name, phone, custom fields, or notes..."
               className="w-full text-xs rounded-xl border border-slate-300 py-2 ps-9 pe-3 bg-white text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#10457C]/20 focus:border-[#10457C] shadow-xs"
             />
             <svg
@@ -259,7 +336,7 @@ export default function MasterLeadList({
             )}
           </div>
 
-          {/* Grade Dropdown */}
+          {/* Dynamic Segment / Grade Dropdown */}
           <div className="md:col-span-3">
             <select
               value={gradeFilter}
@@ -269,16 +346,12 @@ export default function MasterLeadList({
               }}
               className="w-full text-xs rounded-xl border border-slate-300 py-2 px-3 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 shadow-sm"
             >
-              <option value="ALL">All Grades / Experience</option>
-              <option value="KG1">KG 1</option>
-              <option value="KG2">KG 2</option>
-              <option value="KG3">KG 3</option>
-              <option value="Grade 1">Grade 1</option>
-              <option value="Grade 2">Grade 2</option>
-              <option value="Grade 3">Grade 3</option>
-              <option value="Grade 4-6">Grade 4 - 6</option>
-              <option value="Grade 7-9">Grade 7 - 9</option>
-              <option value="Grade 10-12">Grade 10 - 12</option>
+              <option value="ALL">All Categories / Grades</option>
+              {availableGrades.map((g) => (
+                <option key={g} value={g}>
+                  {formatGrade(g)}
+                </option>
+              ))}
             </select>
           </div>
 
@@ -340,10 +413,19 @@ export default function MasterLeadList({
             <thead>
               <tr className="border-b border-slate-200/80 bg-slate-50/75 text-slate-600 font-semibold uppercase tracking-wider text-[11px]">
                 <th className="py-2.5 px-3 text-start whitespace-nowrap">Feedback</th>
-                <th className="py-2.5 px-3 text-start">Lead / Candidate</th>
-                <th className="py-2.5 px-3 text-start whitespace-nowrap">Contact</th>
+                <th className="py-2.5 px-3 text-start whitespace-nowrap">Lead / Contact Name</th>
+                <th className="py-2.5 px-3 text-start whitespace-nowrap">Phone</th>
                 <th className="py-2.5 px-3 text-start whitespace-nowrap">Campaign</th>
-                <th className="py-2.5 px-3 text-start whitespace-nowrap">Grade / Experience</th>
+                <th className="py-2.5 px-3 text-start whitespace-nowrap">Primary Field</th>
+                {dynamicColumns.map((colKey) => (
+                  <th
+                    key={colKey}
+                    className="py-2.5 px-3 text-start whitespace-nowrap"
+                    title={colKey}
+                  >
+                    {formatShortHeader(colKey)}
+                  </th>
+                ))}
                 <th className="py-2.5 px-3 text-start whitespace-nowrap cursor-pointer hover:text-slate-900" onClick={() => {
                   setSortBy('lead_date');
                   setOrder(order === 'asc' ? 'desc' : 'asc');
@@ -410,6 +492,19 @@ export default function MasterLeadList({
                     <td className="py-2.5 px-3 whitespace-nowrap font-medium text-slate-800 text-[11px]">
                       {formatGrade(lead.grade)}
                     </td>
+
+                    {dynamicColumns.map((colKey) => {
+                      const val = lead.custom_fields?.[colKey];
+                      return (
+                        <td
+                          key={colKey}
+                          className="py-2.5 px-3 whitespace-nowrap text-slate-600 text-[11px] max-w-[160px] truncate"
+                          title={val || undefined}
+                        >
+                          {formatCustomValue(val)}
+                        </td>
+                      );
+                    })}
 
                     <td className="py-2.5 px-3 whitespace-nowrap text-slate-500 text-[11px]">
                       {lead.lead_date ? new Date(lead.lead_date).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }) : '—'}

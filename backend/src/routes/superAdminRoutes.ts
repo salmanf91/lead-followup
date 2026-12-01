@@ -5,6 +5,17 @@ import { config } from '../config/index.js';
 import { query } from '../db/index.js';
 import { Tenant, User, JWTPayload } from '../types/index.js';
 import { syncTenant } from '../services/syncEngine.js';
+import { dashboardCache } from '../services/dashboardCache.js';
+import { encryptPassword, decryptPassword } from '../utils/passwordVault.js';
+
+function formatAdminUserRow(row: any) {
+  if (!row) return row;
+  const { password_encrypted, ...rest } = row;
+  return {
+    ...rest,
+    visible_password: decryptPassword(password_encrypted),
+  };
+}
 
 export const superAdminRouter = Router();
 
@@ -168,13 +179,14 @@ superAdminRouter.post('/tenants', async (req: Request, res: Response): Promise<v
         }
 
         const hash = await bcrypt.hash(adminPassword, 10);
+        const encryptedPass = encryptPassword(adminPassword);
         const adminRes = await query(
-          `INSERT INTO users (tenant_id, name, email, password_hash, role, is_active)
-           VALUES ($1, $2, $3, $4, 'SCHOOL_ADMIN', true)
-           RETURNING id, name, email, role, is_active, created_at`,
-          [createdTenant.id, adminName || `${name} Admin`, adminEmail, hash]
+          `INSERT INTO users (tenant_id, name, email, password_hash, password_encrypted, role, is_active)
+           VALUES ($1, $2, $3, $4, $5, 'SCHOOL_ADMIN', true)
+           RETURNING id, name, email, role, is_active, created_at, password_encrypted`,
+          [createdTenant.id, adminName || `${name} Admin`, adminEmail, hash, encryptedPass]
         );
-        initialAdminUser = adminRes.rows[0];
+        initialAdminUser = formatAdminUserRow(adminRes.rows[0]);
       }
     }
 
@@ -262,7 +274,7 @@ superAdminRouter.patch('/tenants/:id', async (req: Request, res: Response): Prom
       fields.push(`keyword_rules = $${idx++}`);
       values.push(JSON.stringify(body.keywordRules));
     }
-    if (body.status === 'ACTIVE' || body.status === 'SUSPENDED') {
+    if (body.status === 'ACTIVE' || body.status === 'SUSPENDED' || body.status === 'ARCHIVED') {
       fields.push(`status = $${idx++}`);
       values.push(body.status);
     }
@@ -293,10 +305,38 @@ superAdminRouter.patch('/tenants/:id', async (req: Request, res: Response): Prom
     `;
 
     const result = await query<Tenant>(updateQuery, values);
+    dashboardCache.invalidate(tenantId);
     res.json(result.rows[0]);
   } catch (error) {
     console.error('[SuperAdmin] Error updating tenant:', error);
     res.status(500).json({ error: 'Failed to update tenant' });
+  }
+});
+
+/**
+ * DELETE /api/super-admin/tenants/:id
+ * Permanently deletes a client/school tenant and cascades all associated records.
+ */
+superAdminRouter.delete('/tenants/:id', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const tenantId = req.params.id;
+    const deletedRes = await query<{ id: string; name: string }>(
+      'DELETE FROM tenants WHERE id = $1 RETURNING id, name',
+      [tenantId]
+    );
+    if (deletedRes.rows.length === 0) {
+      res.status(404).json({ error: 'Tenant not found' });
+      return;
+    }
+    dashboardCache.invalidate(tenantId);
+    res.json({
+      success: true,
+      deleted: deletedRes.rows[0],
+      message: `Client "${deletedRes.rows[0].name}" deleted permanently`,
+    });
+  } catch (error) {
+    console.error('[SuperAdmin] Error deleting tenant:', error);
+    res.status(500).json({ error: 'Failed to delete tenant' });
   }
 });
 
@@ -308,13 +348,13 @@ superAdminRouter.get('/tenants/:tenantId/users', async (req: Request, res: Respo
   try {
     const tenantId = req.params.tenantId;
     const usersResult = await query(
-      `SELECT id, tenant_id, name, email, role, is_active, created_at
+      `SELECT id, tenant_id, name, email, role, is_active, created_at, password_encrypted
        FROM users
        WHERE tenant_id = $1
        ORDER BY created_at ASC`,
       [tenantId]
     );
-    res.json(usersResult.rows);
+    res.json(usersResult.rows.map(formatAdminUserRow));
   } catch (error) {
     console.error('[SuperAdmin] Error fetching tenant users:', error);
     res.status(500).json({ error: 'Failed to fetch users' });
@@ -366,14 +406,15 @@ superAdminRouter.post('/tenants/:tenantId/users', async (req: Request, res: Resp
     }
 
     const hash = await bcrypt.hash(password, 10);
+    const encryptedPass = encryptPassword(password);
     const result = await query(
-      `INSERT INTO users (tenant_id, name, email, password_hash, role, is_active)
-       VALUES ($1, $2, $3, $4, $5, true)
-       RETURNING id, tenant_id, name, email, role, is_active, created_at`,
-      [tenantId, name.trim(), email.toLowerCase().trim(), hash, role]
+      `INSERT INTO users (tenant_id, name, email, password_hash, password_encrypted, role, is_active)
+       VALUES ($1, $2, $3, $4, $5, $6, true)
+       RETURNING id, tenant_id, name, email, role, is_active, created_at, password_encrypted`,
+      [tenantId, name.trim(), email.toLowerCase().trim(), hash, encryptedPass, role]
     );
 
-    res.status(201).json(result.rows[0]);
+    res.status(201).json(formatAdminUserRow(result.rows[0]));
   } catch (error) {
     console.error('[SuperAdmin] Error creating user:', error);
     res.status(500).json({ error: 'Failed to create user' });
@@ -422,8 +463,11 @@ superAdminRouter.patch('/users/:userId', async (req: Request, res: Response): Pr
 
     if (typeof body.password === 'string' && body.password.length >= 6) {
       const hash = await bcrypt.hash(body.password, 10);
+      const encryptedPass = encryptPassword(body.password);
       fields.push(`password_hash = $${idx++}`);
       values.push(hash);
+      fields.push(`password_encrypted = $${idx++}`);
+      values.push(encryptedPass);
     }
 
     if (fields.length === 0) {
@@ -436,11 +480,11 @@ superAdminRouter.patch('/users/:userId', async (req: Request, res: Response): Pr
       UPDATE users
       SET ${fields.join(', ')}
       WHERE id = $${idx}
-      RETURNING id, tenant_id, name, email, role, is_active, created_at
+      RETURNING id, tenant_id, name, email, role, is_active, created_at, password_encrypted
     `;
 
     const result = await query(updateQuery, values);
-    res.json(result.rows[0]);
+    res.json(formatAdminUserRow(result.rows[0]));
   } catch (error) {
     console.error('[SuperAdmin] Error updating user:', error);
     res.status(500).json({ error: 'Failed to update user' });

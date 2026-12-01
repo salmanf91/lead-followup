@@ -7,9 +7,10 @@ interface CsvImportModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: () => void;
+  tenantId?: string;
 }
 
-export default function CsvImportModal({ isOpen, onClose, onSuccess }: CsvImportModalProps) {
+export default function CsvImportModal({ isOpen, onClose, onSuccess, tenantId }: CsvImportModalProps) {
   const [csvText, setCsvText] = useState<string>('');
   const [campaignName, setCampaignName] = useState<string>('');
   const [fileName, setFileName] = useState<string | null>(null);
@@ -56,7 +57,7 @@ export default function CsvImportModal({ isOpen, onClose, onSuccess }: CsvImport
     setLoading(true);
     setError(null);
     try {
-      const res = await importLeadsCsv(csvText.trim(), campaignName.trim() || undefined);
+      const res = await importLeadsCsv(csvText.trim(), campaignName.trim() || undefined, tenantId);
       setResult({
         totalProcessed: res.totalProcessed,
         importedCount: res.importedCount,

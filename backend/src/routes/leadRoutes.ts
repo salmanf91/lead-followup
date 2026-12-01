@@ -97,13 +97,15 @@ leadRouter.get('/', async (req: Request, res: Response): Promise<void> => {
       );
     }
 
-    // Free-text Search across parent_name, phone_raw, phone_normalized, and notes
+    // Free-text Search across parent_name, phone_raw, phone_normalized, custom_fields, and notes
     if (search && typeof search === 'string' && search.trim().length > 0) {
       const searchPattern = `%${search.trim()}%`;
       conditions.push(`(
         l.parent_name ILIKE $${valIdx} OR
         l.phone_raw ILIKE $${valIdx} OR
         l.phone_normalized ILIKE $${valIdx} OR
+        l.grade ILIKE $${valIdx} OR
+        l.custom_fields::text ILIKE $${valIdx} OR
         EXISTS (
           SELECT 1 FROM follow_up_notes fn
           WHERE fn.lead_id = l.id AND fn.note_text ILIKE $${valIdx}
@@ -135,6 +137,7 @@ leadRouter.get('/', async (req: Request, res: Response): Promise<void> => {
         l.phone_raw,
         l.phone_normalized,
         l.grade,
+        l.custom_fields,
         l.feedback_status,
         l.pending_substatus,
         l.is_duplicate,
@@ -184,6 +187,47 @@ leadRouter.get('/', async (req: Request, res: Response): Promise<void> => {
 });
 
 /**
+ * GET /api/leads/filters
+ * Returns distinct grade/segment filter options for the active tenant/campaign.
+ */
+leadRouter.get('/filters', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const user = req.user!;
+    let targetTenantId = user.tenantId;
+    if (user.role === 'SUPER_ADMIN' && typeof req.query.tenantId === 'string') {
+      targetTenantId = req.query.tenantId;
+    }
+
+    if (!targetTenantId) {
+      res.status(400).json({ error: 'Tenant context is required' });
+      return;
+    }
+
+    const { campaignId } = req.query;
+    const conditions: string[] = ['tenant_id = $1'];
+    const values: any[] = [targetTenantId];
+    if (campaignId && typeof campaignId === 'string' && campaignId.toUpperCase() !== 'ALL') {
+      conditions.push(`campaign_id = $2`);
+      values.push(campaignId);
+    }
+
+    const gradesRes = await query(
+      `SELECT DISTINCT grade
+       FROM leads
+       WHERE ${conditions.join(' AND ')} AND grade IS NOT NULL AND TRIM(grade) <> ''
+       ORDER BY grade ASC`,
+      values
+    );
+
+    res.json({
+      grades: gradesRes.rows.map((r) => r.grade as string),
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || 'Failed to load filter options' });
+  }
+});
+
+/**
  * GET /api/leads/:id
  * Fetches single lead details with all chronological follow-up notes.
  */
@@ -207,6 +251,7 @@ leadRouter.get('/:id', async (req: Request, res: Response): Promise<void> => {
         l.phone_raw,
         l.phone_normalized,
         l.grade,
+        l.custom_fields,
         l.feedback_status,
         l.pending_substatus,
         l.is_duplicate,

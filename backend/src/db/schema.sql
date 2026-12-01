@@ -5,7 +5,7 @@ DO $$ BEGIN
         CREATE TYPE tenant_data_mode AS ENUM ('HYBRID_SHEET', 'NATIVE_ONLY');
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'tenant_status') THEN
-        CREATE TYPE tenant_status AS ENUM ('ACTIVE', 'SUSPENDED');
+        CREATE TYPE tenant_status AS ENUM ('ACTIVE', 'SUSPENDED', 'ARCHIVED');
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'plan_type') THEN
         CREATE TYPE plan_type AS ENUM ('ONE_TIME', 'ANNUAL');
@@ -51,6 +51,7 @@ CREATE TABLE IF NOT EXISTS users (
     name VARCHAR(255) NOT NULL,
     email VARCHAR(255) UNIQUE NOT NULL,
     password_hash TEXT NOT NULL,
+    password_encrypted TEXT,
     role user_role NOT NULL,
     is_active BOOLEAN DEFAULT TRUE,
     created_at TIMESTAMPTZ DEFAULT NOW(),
@@ -79,6 +80,7 @@ CREATE TABLE IF NOT EXISTS leads (
     phone_raw VARCHAR(50),
     phone_normalized VARCHAR(30),
     grade VARCHAR(100),
+    custom_fields JSONB DEFAULT '{}'::jsonb,
     feedback_status feedback_status DEFAULT 'NOT_CONTACTED',
     pending_substatus pending_substatus,
     is_duplicate BOOLEAN DEFAULT FALSE,

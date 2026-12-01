@@ -6,11 +6,12 @@ import { getLeadDetails, addLeadNote } from '../../lib/api';
 
 interface LeadDrawerProps {
   leadId: string | null;
+  tenantId?: string;
   onClose: () => void;
   onLeadUpdated: () => void;
 }
 
-export default function LeadDrawer({ leadId, onClose, onLeadUpdated }: LeadDrawerProps) {
+export default function LeadDrawer({ leadId, tenantId, onClose, onLeadUpdated }: LeadDrawerProps) {
   const [lead, setLead] = useState<LeadRecord | null>(null);
   const [notes, setNotes] = useState<LeadNote[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -33,7 +34,7 @@ export default function LeadDrawer({ leadId, onClose, onLeadUpdated }: LeadDrawe
     setError(null);
     setSubmitSuccess(false);
 
-    getLeadDetails(leadId)
+    getLeadDetails(leadId, tenantId)
       .then((data) => {
         if (!mounted) return;
         setLead(data.lead);
@@ -55,7 +56,7 @@ export default function LeadDrawer({ leadId, onClose, onLeadUpdated }: LeadDrawe
     return () => {
       mounted = false;
     };
-  }, [leadId]);
+  }, [leadId, tenantId]);
 
   if (!leadId) return null;
 
@@ -74,6 +75,7 @@ export default function LeadDrawer({ leadId, onClose, onLeadUpdated }: LeadDrawe
         noteText: noteText.trim(),
         feedbackStatus,
         pendingSubstatus: feedbackStatus === 'PENDING' ? pendingSubstatus : undefined,
+        ...(tenantId ? { tenantId } : {}),
       });
 
       setNotes((prev) => [...prev, res.note]);
@@ -183,7 +185,7 @@ export default function LeadDrawer({ leadId, onClose, onLeadUpdated }: LeadDrawe
                   </div>
 
                   <div>
-                    <span className="text-xs font-semibold text-slate-500 block">Grade / Level</span>
+                    <span className="text-xs font-semibold text-slate-500 block">Primary Field / Grade</span>
                     <span className="font-semibold text-slate-900 mt-1 block">{lead.grade || 'General'}</span>
                   </div>
 
@@ -208,6 +210,56 @@ export default function LeadDrawer({ leadId, onClose, onLeadUpdated }: LeadDrawe
                     </div>
                   )}
                 </div>
+
+                {/* Dynamic Campaign Questions & Sheet Custom Fields */}
+                {lead.custom_fields && Object.keys(lead.custom_fields).length > 0 && (
+                  <div className="bg-white border border-slate-200/90 rounded-xl p-4 space-y-3 shadow-2xs">
+                    <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-[#10457C]">
+                        Campaign Questions & Sheet Fields
+                      </h3>
+                      <span className="text-[10px] font-semibold text-slate-400">
+                        {Object.keys(lead.custom_fields).length} fields
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                      {Object.entries(lead.custom_fields).map(([fieldKey, rawVal]) => {
+                        const val = String(rawVal || '').trim();
+                        if (!val) return null;
+                        const isUrl = /^https?:\/\//i.test(val);
+                        const isEmail = !isUrl && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val);
+                        return (
+                          <div key={fieldKey} className="bg-slate-50/80 border border-slate-200/60 rounded-lg p-2.5">
+                            <span className="text-[10px] font-semibold text-slate-500 block mb-0.5">
+                              {fieldKey}
+                            </span>
+                            {isUrl ? (
+                              <a
+                                href={val}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-[#10457C] font-medium hover:underline break-all"
+                              >
+                                Open Link ↗
+                              </a>
+                            ) : isEmail ? (
+                              <a
+                                href={`mailto:${val}`}
+                                className="text-[#10457C] font-medium hover:underline break-all"
+                              >
+                                {val}
+                              </a>
+                            ) : (
+                              <span className="font-semibold text-slate-800 break-words">
+                                {val.replace(/_/g, ' ')}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 {/* Follow-up Notes Timeline */}
                 <div>

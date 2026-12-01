@@ -108,11 +108,16 @@ export default function SchoolDashboard({
     }
   };
 
+  const isSuperAdmin = currentUser.role === 'SUPER_ADMIN' || Boolean(currentUser.name && currentUser.name.includes('(Support Impersonation)'));
+  const effectiveTenantId = isSuperAdmin
+    ? (tenantConfig?.id || currentUser.tenantId || undefined)
+    : (currentUser.tenantId || tenantConfig?.id || undefined);
+
   // Fetch dashboard data
   const fetchData = useCallback(
     async (campaignId = selectedCampaignId, fresh = false) => {
       try {
-        const overview = await getDashboardOverview(campaignId, fresh);
+        const overview = await getDashboardOverview(campaignId, fresh, effectiveTenantId);
         setData(overview);
       } catch (err: any) {
         console.error('Error fetching dashboard overview:', err);
@@ -120,7 +125,7 @@ export default function SchoolDashboard({
         setLoading(false);
       }
     },
-    [selectedCampaignId]
+    [selectedCampaignId, effectiveTenantId]
   );
 
   useEffect(() => {
@@ -145,7 +150,7 @@ export default function SchoolDashboard({
   const handleManualSync = async () => {
     setSyncing(true);
     try {
-      const res = await triggerSchoolSync();
+      const res = await triggerSchoolSync(effectiveTenantId);
       setToastMessage(res.message || 'Google Sheet synced successfully!');
       setCountdown(60);
       await fetchData(selectedCampaignId, true);
@@ -170,8 +175,6 @@ export default function SchoolDashboard({
     selectedCampaignId === 'ALL'
       ? 'All Campaign Tabs'
       : campaigns.find((c) => c.id === selectedCampaignId)?.tabName || 'Selected Campaign';
-
-  const isSuperAdmin = currentUser.role === 'SUPER_ADMIN' || Boolean(currentUser.name && currentUser.name.includes('(Support Impersonation)'));
 
   // Super Admin view state (Edit Settings & Users Modals)
   const [fullTenant, setFullTenant] = useState<TenantRecord | null>(null);
@@ -351,7 +354,7 @@ export default function SchoolDashboard({
 
             {/* Export CSV Button */}
             <a
-              href={getExportLeadsCsvUrl(selectedCampaignId, leadFilterStatus)}
+              href={getExportLeadsCsvUrl(selectedCampaignId, leadFilterStatus, effectiveTenantId)}
               download
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-white hover:bg-slate-50 text-slate-700 border border-slate-200/90 rounded-xl transition shadow-2xs"
               title="Export filtered leads to CSV"
@@ -1289,6 +1292,7 @@ export default function SchoolDashboard({
           <MasterLeadList
             selectedCampaignId={selectedCampaignId}
             selectedStatus={leadFilterStatus}
+            tenantId={effectiveTenantId}
             onSelectLead={(id) => setSelectedLeadId(id)}
             onOpenCsvImport={isSuperAdmin ? () => setIsCsvModalOpen(true) : undefined}
             refreshTrigger={refreshLeadsCounter}
@@ -1330,6 +1334,7 @@ export default function SchoolDashboard({
       {/* Slide-Over Follow-Up Lead Drawer */}
       <LeadDrawer
         leadId={selectedLeadId}
+        tenantId={effectiveTenantId}
         onClose={() => setSelectedLeadId(null)}
         onLeadUpdated={() => {
           fetchData(selectedCampaignId, true);
@@ -1340,6 +1345,7 @@ export default function SchoolDashboard({
       {/* Bulk CSV Import Modal */}
       <CsvImportModal
         isOpen={isCsvModalOpen}
+        tenantId={effectiveTenantId}
         onClose={() => setIsCsvModalOpen(false)}
         onSuccess={() => {
           fetchData(selectedCampaignId, true);
@@ -1350,6 +1356,7 @@ export default function SchoolDashboard({
       {/* Counselor Team Management Modal */}
       <CounselorManagementModal
         isOpen={isCounselorModalOpen}
+        tenantId={effectiveTenantId}
         onClose={() => setIsCounselorModalOpen(false)}
       />
 
