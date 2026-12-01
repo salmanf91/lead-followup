@@ -13,7 +13,6 @@ import {
   ExternalLink,
   CheckCircle2,
   AlertTriangle,
-  Globe,
   Clock,
   Calendar,
   LogOut,
@@ -21,14 +20,12 @@ import {
   FileSpreadsheet,
   Layers,
   Sparkles,
-  ArrowUpRight,
   Eye,
 } from 'lucide-react';
 import { getTenants, triggerTenantSync, impersonateTenant } from '../../lib/api';
 import { TenantRecord, AuthUser } from '../../types';
 import CreateTenantModal from './CreateTenantModal';
 import ChilliPagesLogo from '../common/ChilliPagesLogo';
-import GoogleSheetNoticeBoard from '../common/GoogleSheetNoticeBoard';
 
 interface Props {
   currentUser: AuthUser;
@@ -124,23 +121,6 @@ export default function SuperAdminDashboard({
   const totalUsersAcrossSchools = tenants.reduce((acc, t) => acc + (t.user_count || 0), 0);
   const totalLeadsAcrossSchools = tenants.reduce((acc, t) => acc + (t.lead_count || 0), 0);
 
-  // Helper to format subdomain URL based on current host
-  const getSubdomainUrl = (slug: string) => {
-    if (typeof window === 'undefined') return `http://${slug}.yourplatform.com`;
-    const host = window.location.host;
-    const protocol = window.location.protocol;
-    // If accessing via sslip.io or IP
-    if (host.includes('.sslip.io')) {
-      const baseDomain = host.replace(/^[a-z0-9-]+\./i, '');
-      return `${protocol}//${slug}.${baseDomain}`;
-    }
-    // If localhost
-    if (host.includes('localhost')) {
-      return `${protocol}//${slug}.localhost:3000`;
-    }
-    return `${protocol}//${slug}.${host}`;
-  };
-
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-900 font-sans antialiased flex flex-col">
       {/* 1. Bespoke Header */}
@@ -151,7 +131,7 @@ export default function SuperAdminDashboard({
             <span className="hidden sm:inline-block w-px h-5 bg-slate-200" />
             <div className="hidden sm:block">
               <span className="text-xs font-bold uppercase tracking-wider text-[#10457C]">
-                Admissions Cloud
+                Lead Follow-Up Cloud
               </span>
               <span className="text-[10px] text-slate-400 block -mt-0.5">Super Admin Console</span>
             </div>
@@ -218,13 +198,13 @@ export default function SuperAdminDashboard({
             <div className="space-y-2">
               <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 backdrop-blur-md text-xs font-medium text-white/90 border border-white/15">
                 <Sparkles className="w-3.5 h-3.5 text-[#DA2C38]" />
-                <span>Unified Multi-Tenant School Infrastructure</span>
+                <span>Unified Multi-Tenant Lead Infrastructure</span>
               </div>
               <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-                School Portals & Campaign Directory
+                Client Portals & Lead Follow-Up Directory
               </h2>
               <p className="text-white/80 text-xs sm:text-sm max-w-xl leading-relaxed">
-                Configure silent white-label branding, manage counselor teams, monitor live Google Sheets sync pipelines, and launch instant one-click support sessions.
+                Configure white-label branding, manage follow-up teams, monitor live Google Sheets sync pipelines, and oversee client campaigns across any industry.
               </p>
             </div>
 
@@ -234,7 +214,7 @@ export default function SuperAdminDashboard({
                 className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-white text-[#10457C] hover:bg-[#F0F5FA] font-bold text-xs sm:text-sm transition-all shadow-lg shadow-black/20 hover:scale-[1.02] active:scale-[0.98]"
               >
                 <Plus className="w-4 h-4 text-[#DA2C38] stroke-[3]" />
-                <span>Provision New School</span>
+                <span>Provision New Client</span>
               </button>
             </div>
           </div>
@@ -242,18 +222,18 @@ export default function SuperAdminDashboard({
 
         {/* 3. Metric KPI Cards */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          {/* Card 1: Total Schools */}
+          {/* Card 1: Total Clients */}
           <div className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-bespoke hover:shadow-bespoke-hover transition-all">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold uppercase tracking-wider text-[#10457C]">
-                Total Schools
+                Total Clients
               </span>
               <div className="w-8 h-8 rounded-xl bg-[#F0F5FA] text-[#10457C] flex items-center justify-center">
                 <Building2 className="w-4 h-4" />
               </div>
             </div>
             <p className="text-3xl font-black text-slate-900 mt-2">{totalSchools}</p>
-            <p className="text-[11px] text-slate-500 mt-0.5">Provisioned tenant portals</p>
+            <p className="text-[11px] text-slate-500 mt-0.5">Provisioned client portals</p>
           </div>
 
           {/* Card 2: Active Portals */}
@@ -267,7 +247,7 @@ export default function SuperAdminDashboard({
               </div>
             </div>
             <p className="text-3xl font-black text-emerald-700 mt-2">{activeSchools}</p>
-            <p className="text-[11px] text-emerald-600/80 mt-0.5">Live admissions portals</p>
+            <p className="text-[11px] text-emerald-600/80 mt-0.5">Live lead follow-up portals</p>
           </div>
 
           {/* Card 3: Google Sheets Sync */}
@@ -295,12 +275,9 @@ export default function SuperAdminDashboard({
               </div>
             </div>
             <p className="text-3xl font-black text-[#DA2C38] mt-2">{totalUsersAcrossSchools}</p>
-            <p className="text-[11px] text-slate-500 mt-0.5">Counselors & school admins</p>
+            <p className="text-[11px] text-slate-500 mt-0.5">Advisors & client admins</p>
           </div>
         </div>
-
-        {/* 3b. Google Sheets Pipeline Notice Board for Super Admin */}
-        <GoogleSheetNoticeBoard variant="banner" defaultOpen={true} />
 
         {/* 4. Filter & Search Bar */}
         <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-bespoke flex flex-wrap items-center justify-between gap-4">
@@ -312,7 +289,7 @@ export default function SuperAdminDashboard({
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search school by name, slug or title..."
+                placeholder="Search client by name, slug or title..."
                 className="w-full ps-10 pe-9 py-2.5 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-[#10457C]/20 focus:border-[#10457C] focus:outline-none transition-all"
               />
               {search && (
@@ -337,7 +314,7 @@ export default function SuperAdminDashboard({
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  {s === 'ALL' ? 'All Schools' : s === 'ACTIVE' ? 'Active' : 'Suspended'}
+                  {s === 'ALL' ? 'All Clients' : s === 'ACTIVE' ? 'Active' : 'Suspended'}
                 </button>
               ))}
             </div>
@@ -345,15 +322,15 @@ export default function SuperAdminDashboard({
 
           <div className="text-xs text-slate-500 font-medium">
             Showing <strong className="text-slate-900">{filteredTenants.length}</strong> of{' '}
-            <strong className="text-slate-900">{tenants.length}</strong> schools
+            <strong className="text-slate-900">{tenants.length}</strong> clients
           </div>
         </div>
 
-        {/* 5. Bespoke School Card Grid (Replacing DataTable) */}
+        {/* 5. Bespoke Client Card Grid */}
         {loading ? (
           <div className="py-24 flex flex-col items-center justify-center gap-3">
             <RefreshCw className="w-8 h-8 text-[#10457C] animate-spin" />
-            <p className="text-xs font-semibold text-slate-500">Loading school directory...</p>
+            <p className="text-xs font-semibold text-slate-500">Loading client directory...</p>
           </div>
         ) : error ? (
           <div className="p-8 bg-rose-50 border border-rose-200 rounded-2xl text-center text-rose-700 text-sm">
@@ -365,11 +342,11 @@ export default function SuperAdminDashboard({
             <div className="w-16 h-16 bg-[#F0F5FA] text-[#10457C] rounded-2xl flex items-center justify-center mx-auto mb-4">
               <Building2 className="w-8 h-8" />
             </div>
-            <h3 className="text-base font-bold text-slate-900">No schools found</h3>
+            <h3 className="text-base font-bold text-slate-900">No clients found</h3>
             <p className="text-xs text-slate-500 max-w-sm mx-auto mt-1 leading-relaxed">
               {search
-                ? 'No schools match your search query. Try clearing the filter.'
-                : 'Zero schools are provisioned yet. Click "+ Provision New School" to create your first multi-tenant school portal.'}
+                ? 'No clients match your search query. Try clearing the filter.'
+                : 'Zero clients are provisioned yet. Click "+ Provision New Client" to create your first multi-tenant client portal.'}
             </p>
             {!search && (
               <button
@@ -377,14 +354,13 @@ export default function SuperAdminDashboard({
                 className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 bg-[#10457C] hover:bg-[#0A2B4E] text-white text-xs font-bold rounded-xl shadow-sm transition"
               >
                 <Plus className="w-4 h-4 text-[#DA2C38]" />
-                <span>Provision First School</span>
+                <span>Provision First Client</span>
               </button>
             )}
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
             {filteredTenants.map((t) => {
-              const subdomainUrl = getSubdomainUrl(t.slug);
               const brandColor = t.primary_color || '#10457C';
 
               return (
@@ -394,7 +370,7 @@ export default function SuperAdminDashboard({
                 >
                   {/* Top Bar of Card */}
                   <div className="p-6 space-y-4">
-                    {/* Header: School Logo & Title */}
+                    {/* Header: Client Logo & Title */}
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
                         {t.logo_url ? (
@@ -416,7 +392,7 @@ export default function SuperAdminDashboard({
                             {t.name}
                           </h3>
                           <p className="text-xs text-slate-500 truncate mt-0.5" title={t.dashboard_title}>
-                            {t.dashboard_title || 'Admissions Follow-Up'}
+                            {t.dashboard_title || 'Lead Follow-Up'}
                           </p>
                         </div>
                       </div>
@@ -436,25 +412,6 @@ export default function SuperAdminDashboard({
                         />
                         {t.status}
                       </span>
-                    </div>
-
-                    {/* Subdomain Link Pill */}
-                    <div className="flex items-center justify-between bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-2 text-xs">
-                      <div className="flex items-center gap-1.5 min-w-0 font-mono text-slate-600 truncate">
-                        <Globe className="w-3.5 h-3.5 text-[#10457C] shrink-0" />
-                        <span className="font-semibold text-slate-900">{t.slug}</span>
-                        <span className="text-slate-400">.portal</span>
-                      </div>
-                      <a
-                        href={subdomainUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-[11px] font-bold text-[#10457C] hover:text-[#0A2B4E] transition hover:underline shrink-0"
-                        title="Open school portal in new tab"
-                      >
-                        <span>Open</span>
-                        <ArrowUpRight className="w-3.5 h-3.5" />
-                      </a>
                     </div>
 
                     {/* 3 Metric Summary Boxes */}
@@ -578,7 +535,7 @@ export default function SuperAdminDashboard({
         onClose={() => setIsCreateOpen(false)}
         onCreated={(newTenant) => {
           setTenants([newTenant, ...tenants]);
-          setBannerNotice(`School tenant "${newTenant.name}" provisioned successfully!`);
+          setBannerNotice(`Client "${newTenant.name}" provisioned successfully!`);
         }}
       />
 
@@ -587,7 +544,7 @@ export default function SuperAdminDashboard({
         <div className="flex items-center justify-center gap-2 mb-1">
           <ChilliPagesLogo height={16} className="h-4 w-auto grayscale opacity-50 hover:grayscale-0 hover:opacity-100 transition" />
         </div>
-        <span>Multi-Tenant Admissions SaaS Platform · Powered by ChilliPages Core</span>
+        <span>Multi-Tenant Lead Follow-Up Platform · Powered by ChilliPages Core</span>
       </footer>
     </div>
   );
