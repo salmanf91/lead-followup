@@ -239,21 +239,33 @@ export default function SchoolDashboard({
   };
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] flex flex-col text-slate-900 font-sans antialiased">
+    <div className="min-h-screen surface-canvas flex flex-col text-slate-900 font-sans antialiased">
       {/* 1. Combined Sticky Top Navigation Bar (Header + Pill Menu locked together) */}
-      <div className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200/80 shadow-xs">
-        <header className="px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
-          {/* School Branding */}
+      <div className="sticky top-0 z-40 glass-panel border-b border-slate-200/80 shadow-xs">
+        <div className="h-1 w-full" style={{ backgroundColor: 'var(--brand-primary, #10457C)' }} />
+        <header className="px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+          {/* Client Workspace Branding */}
           <div className="flex items-center gap-3">
+            {onBackToAdmin && (
+              <button
+                onClick={onBackToAdmin}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#10457C] bg-white hover:bg-[#F0F5FA] border border-slate-200/90 rounded-xl transition shadow-2xs active:scale-95"
+                title="Return to Super Admin Console"
+              >
+                <ArrowLeft className="w-3.5 h-3.5 text-[#10457C]" />
+                <span className="hidden sm:inline">Back</span>
+              </button>
+            )}
+
             {tenantConfig?.logoUrl ? (
               <img
                 src={tenantConfig.logoUrl}
                 alt={tenantConfig.dashboardTitle}
-                className="h-9 w-9 rounded-xl object-contain border border-slate-200 p-0.5 bg-white shadow-xs"
+                className="h-9 w-9 rounded-xl object-contain border border-slate-200/90 p-1 bg-white shadow-2xs"
               />
             ) : (
               <div
-                className="w-9 h-9 rounded-xl flex items-center justify-center font-bold text-white text-base shadow-xs"
+                className="w-9 h-9 rounded-xl flex items-center justify-center font-extrabold text-white text-base shadow-xs ring-2 ring-white"
                 style={{ backgroundColor: 'var(--brand-primary, #10457C)' }}
               >
                 {tenantConfig?.dashboardTitle?.charAt(0) || activeSlug.charAt(0).toUpperCase()}
@@ -261,8 +273,8 @@ export default function SchoolDashboard({
             )}
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="text-base font-bold tracking-tight text-slate-900">
-                  {tenantConfig?.dashboardTitle || `${activeSlug} Admissions`}
+                <h1 className="text-base font-extrabold tracking-tight text-slate-900">
+                  {tenantConfig?.dashboardTitle || `${activeSlug} Workspace`}
                 </h1>
                 {isSuperAdmin && (
                   <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-blue-50 text-[#10457C] border border-blue-200/80">
@@ -271,128 +283,109 @@ export default function SchoolDashboard({
                   </span>
                 )}
               </div>
-              <p className="text-[11px] text-slate-400 flex items-center gap-1.5">
+              <p className="text-[11px] text-slate-400 flex items-center gap-1.5 mt-0.5">
                 <span>{tenantConfig?.timezone || 'Asia/Riyadh'}</span>
                 <span>·</span>
-                <code className="font-mono text-slate-500">{activeSlug}.leadfollowup.com</code>
+                <code className="font-mono text-slate-500">@{activeSlug}</code>
               </p>
             </div>
           </div>
 
           {/* Live Countdown & User Actions */}
-          <div className="flex items-center gap-3">
-            {/* Back to Super Admin Button */}
-            {onBackToAdmin && (
-              <button
-                onClick={onBackToAdmin}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#10457C] bg-white hover:bg-slate-50 border border-slate-200/90 rounded-xl transition shadow-2xs hover:shadow-xs active:scale-95"
-                title="Return to Super Admin Console"
-              >
-                <ArrowLeft className="w-3.5 h-3.5 text-[#10457C]" />
-                <span className="hidden sm:inline">Back to Super Admin</span>
-                <span className="sm:hidden">Back</span>
-              </button>
-            )}
-
+          <div className="flex flex-wrap items-center gap-2.5">
             {/* Live 60s Pulse Pill */}
-            <div className="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-50 border border-slate-200 text-xs font-medium text-slate-600">
+            <div className="hidden xl:flex items-center gap-2 px-3 py-1.5 rounded-full bg-white border border-slate-200/80 text-xs font-medium text-slate-600 shadow-2xs">
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
               <span>
                 Live {new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
               </span>
               <span className="text-slate-300">|</span>
-              <span className="font-mono text-[#10457C] font-semibold">{countdown}s</span>
+              <span className="font-mono text-[#10457C] font-bold tabular-nums">{countdown}s</span>
             </div>
 
-            {/* Super Admin Actions: Edit Settings, Users, Sync Now, Import CSV */}
+            {/* Unified Super Admin Management Command Strip */}
             {isSuperAdmin && (
-              <>
-                {/* Edit Tenant Settings Button */}
+              <div className="flex items-center gap-1 bg-slate-100/85 border border-slate-200/80 p-1 rounded-2xl shadow-2xs">
                 <button
                   onClick={() => setIsEditTenantOpen(true)}
                   disabled={!fullTenant}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-700 hover:text-[#10457C] bg-white hover:bg-[#F0F5FA] rounded-xl border border-slate-200 shadow-2xs transition active:scale-95 disabled:opacity-50"
-                  title="Edit school settings, branding & sheet config"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:text-[#10457C] bg-white hover:bg-[#F0F5FA] rounded-xl border border-slate-200/70 shadow-2xs transition active:scale-95 disabled:opacity-50"
+                  title="Edit client settings, branding & sheet config"
                 >
                   <Edit3 className="w-3.5 h-3.5 text-[#10457C]" />
                   <span>Edit</span>
                 </button>
 
-                {/* Manage Team Users Button */}
                 <button
                   onClick={() => setIsTenantUsersOpen(true)}
                   disabled={!fullTenant}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-700 hover:text-[#10457C] bg-white hover:bg-[#F0F5FA] rounded-xl border border-slate-200 shadow-2xs transition active:scale-95 disabled:opacity-50"
-                  title="Manage school administrators and counselor accounts"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:text-[#10457C] bg-white hover:bg-[#F0F5FA] rounded-xl border border-slate-200/70 shadow-2xs transition active:scale-95 disabled:opacity-50"
+                  title="Manage client administrators and team accounts"
                 >
                   <Users className="w-3.5 h-3.5 text-[#10457C]" />
                   <span>Users ({fullTenant?.user_count ?? '...'})</span>
                 </button>
-              </>
-            )}
 
-            {/* Sync Button (Super Admin only) */}
-            {syncInfo?.dataMode === 'HYBRID_SHEET' && isSuperAdmin && (
-              <button
-                onClick={handleManualSync}
-                disabled={syncing}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition shadow-2xs disabled:opacity-50"
-                title="Sync with Google Sheet immediately (Super Admin only)"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin text-[#10457C]' : ''}`} />
-                <span className="hidden sm:inline">{syncing ? 'Syncing...' : 'Sync Now'}</span>
-              </button>
+                {syncInfo?.dataMode === 'HYBRID_SHEET' && (
+                  <button
+                    onClick={handleManualSync}
+                    disabled={syncing}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:text-[#10457C] bg-white hover:bg-[#F0F5FA] rounded-xl border border-slate-200/70 shadow-2xs transition disabled:opacity-50"
+                    title="Sync with Google Sheet immediately"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin text-[#10457C]' : ''}`} />
+                    <span className="hidden sm:inline">{syncing ? 'Syncing...' : 'Sync Now'}</span>
+                  </button>
+                )}
+
+                <button
+                  onClick={() => setIsCsvModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-[#10457C] hover:bg-[#0A2B4E] text-white rounded-xl transition shadow-xs active:scale-95"
+                  title="Import leads from CSV"
+                >
+                  <Upload className="w-3.5 h-3.5 text-sky-300" />
+                  <span>Import CSV</span>
+                </button>
+              </div>
             )}
 
             {/* Export CSV Button */}
             <a
               href={getExportLeadsCsvUrl(selectedCampaignId, leadFilterStatus)}
               download
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition shadow-2xs"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-white hover:bg-slate-50 text-slate-700 border border-slate-200/90 rounded-xl transition shadow-2xs"
               title="Export filtered leads to CSV"
             >
               <Download className="w-3.5 h-3.5 text-slate-500" />
               <span className="hidden sm:inline">Export CSV</span>
             </a>
 
-            {/* Import CSV Button (Super Admin only) */}
-            {isSuperAdmin && (
-              <button
-                onClick={() => setIsCsvModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold bg-[#10457C] hover:bg-[#0A2B4E] text-white rounded-xl transition shadow-2xs active:scale-95"
-                title="Import leads from CSV (Super Admin only)"
-              >
-                <Upload className="w-3.5 h-3.5 text-sky-300" />
-                <span>Import CSV</span>
-              </button>
-            )}
-
-            {/* Counselor Management for School Admin */}
+            {/* Team Management for Client Admin */}
             {!isSuperAdmin && currentUser.role === 'SCHOOL_ADMIN' && (
               <button
                 onClick={() => setIsCounselorModalOpen(true)}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-[#F0F5FA] hover:bg-[#E1EDF7] text-[#10457C] rounded-xl transition shadow-2xs border border-[#10457C]/10"
-                title="Manage School Counselors"
+                title="Manage Team Counselors"
               >
                 <Users className="w-3.5 h-3.5 text-[#10457C]" />
-                <span className="hidden sm:inline">Counselors</span>
+                <span className="hidden sm:inline">Team</span>
               </button>
             )}
 
             {/* User Profile Pill */}
-            <div className="flex items-center gap-2.5 bg-slate-50 border border-slate-200/80 px-3 py-1 rounded-xl">
-              <div className="w-6 h-6 rounded-full bg-indigo-100 text-indigo-700 font-bold text-xs flex items-center justify-center">
+            <div className="flex items-center gap-2 bg-white border border-slate-200/90 px-2.5 py-1 rounded-xl shadow-2xs">
+              <div className="w-6 h-6 rounded-lg bg-[#10457C] text-white font-bold text-xs flex items-center justify-center">
                 {currentUser.name.charAt(0)}
               </div>
               <div className="text-start hidden sm:block">
-                <p className="text-xs font-semibold text-slate-800 leading-tight">{currentUser.name}</p>
+                <p className="text-xs font-bold text-slate-800 leading-tight">{currentUser.name}</p>
                 <p className="text-[10px] text-slate-400 font-mono leading-none">{currentUser.role}</p>
               </div>
             </div>
 
             <button
               onClick={onLogout}
-              className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition"
+              className="p-2 text-slate-400 hover:text-rose-600 bg-white hover:bg-rose-50 border border-slate-200/80 rounded-xl transition shadow-2xs"
               title="Sign Out"
             >
               <LogOut className="w-4 h-4" />
@@ -494,10 +487,10 @@ export default function SchoolDashboard({
             <span>Welcome! Zero leads currently recorded. Connect a Google Sheet to begin automated intake.</span>
           ) : (
             <span>
-              Showing metrics for <strong className="text-slate-800">{activeCampaignName}</strong>: {kpis?.totalLeads}{' '}
-              total intake rows. <strong className="text-emerald-600">{kpis?.followedCount}</strong> followed up (
-              {kpis?.followedPercent}%), and{' '}
-              <strong className="text-amber-600">{kpis?.remainingNotContacted}</strong> awaiting first counselor contact.
+              Showing metrics for <strong className="text-slate-800">{activeCampaignName}</strong>: <span className="tabular-nums font-semibold">{kpis?.totalLeads}</span>{' '}
+              total intake rows. <strong className="text-emerald-600 tabular-nums">{kpis?.followedCount}</strong> followed up (
+              <span className="tabular-nums">{kpis?.followedPercent}%</span>), and{' '}
+              <strong className="text-amber-600 tabular-nums">{kpis?.remainingNotContacted}</strong> awaiting initial contact.
             </span>
           )}
         </div>
@@ -506,99 +499,155 @@ export default function SchoolDashboard({
         <div id="section-overview" className="space-y-6 scroll-mt-36">
         <div className="grid grid-cols-2 lg:grid-cols-6 gap-3.5 sm:gap-4">
           {/* Total Leads */}
-          <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs hover:shadow-md transition">
-            <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block">
-              Total Leads
-            </span>
-            <p className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-1.5 tracking-tight">
-              {kpis?.totalLeads || 0}
-            </p>
-            <p className="text-[10px] text-slate-400 mt-1">
-              {kpis?.uniquePeople || 0} unique · {kpis?.repeats || 0} repeats
-            </p>
+          <div className="bespoke-card rounded-2xl overflow-hidden transition-all duration-200">
+            <div className="h-1 bg-slate-700" />
+            <div className="p-4">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                  Total Leads
+                </span>
+                <Users className="w-3.5 h-3.5 text-slate-400" />
+              </div>
+              <p className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-1.5 tracking-tight tabular-nums">
+                {kpis?.totalLeads || 0}
+              </p>
+              <p className="text-[10px] text-slate-400 mt-1.5 tabular-nums">
+                {kpis?.uniquePeople || 0} unique · {kpis?.repeats || 0} repeats
+              </p>
+            </div>
           </div>
 
           {/* Followed Up */}
-          <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs hover:shadow-md transition">
-            <span className="text-[11px] font-semibold text-indigo-600 uppercase tracking-wider block">
-              Followed Up
-            </span>
-            <p className="text-2xl sm:text-3xl font-extrabold text-indigo-700 mt-1.5 tracking-tight">
-              {kpis?.followedCount || 0}
-            </p>
-            <p className="text-[10px] text-indigo-600/80 mt-1 font-semibold">
-              {kpis?.followedPercent || 0}% contact rate
-            </p>
+          <div className="bespoke-card rounded-2xl overflow-hidden transition-all duration-200">
+            <div className="h-1 bg-indigo-500" />
+            <div className="p-4">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold text-indigo-600 uppercase tracking-wider">
+                  Followed Up
+                </span>
+                <Phone className="w-3.5 h-3.5 text-indigo-500" />
+              </div>
+              <p className="text-2xl sm:text-3xl font-extrabold text-indigo-700 mt-1.5 tracking-tight tabular-nums">
+                {kpis?.followedCount || 0}
+              </p>
+              <div className="mt-2 space-y-1">
+                <div className="h-1 w-full bg-indigo-100 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-indigo-500 rounded-full transition-all duration-500"
+                    style={{ width: `${Math.min(100, kpis?.followedPercent || 0)}%` }}
+                  />
+                </div>
+                <p className="text-[10px] text-indigo-600/90 font-semibold tabular-nums">
+                  {kpis?.followedPercent || 0}% contact rate
+                </p>
+              </div>
+            </div>
           </div>
 
           {/* Remaining (Not Contacted) */}
-          <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs hover:shadow-md transition">
-            <span className="text-[11px] font-semibold text-amber-600 uppercase tracking-wider block">
-              Remaining
-            </span>
-            <p className="text-2xl sm:text-3xl font-extrabold text-amber-700 mt-1.5 tracking-tight">
-              {kpis?.remainingNotContacted || 0}
-            </p>
-            <p className="text-[10px] text-amber-600/80 mt-1">Awaiting contact</p>
+          <div className="bespoke-card rounded-2xl overflow-hidden transition-all duration-200">
+            <div className="h-1 bg-amber-400" />
+            <div className="p-4">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold text-amber-600 uppercase tracking-wider">
+                  Remaining
+                </span>
+                <Clock className="w-3.5 h-3.5 text-amber-500" />
+              </div>
+              <p className="text-2xl sm:text-3xl font-extrabold text-amber-700 mt-1.5 tracking-tight tabular-nums">
+                {kpis?.remainingNotContacted || 0}
+              </p>
+              <p className="text-[10px] text-amber-600/80 mt-1.5 font-medium">Awaiting contact</p>
+            </div>
           </div>
 
           {/* Positive Decisions */}
-          <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs hover:shadow-md transition">
-            <span className="text-[11px] font-semibold text-emerald-600 uppercase tracking-wider block">
-              Positive
-            </span>
-            <p className="text-2xl sm:text-3xl font-extrabold text-emerald-700 mt-1.5 tracking-tight">
-              {kpis?.positiveCount || 0}
-            </p>
-            <p className="text-[10px] text-emerald-600/80 mt-1 font-semibold">
-              {kpis?.positiveRatePercent || 0}% positive rate
-            </p>
+          <div className="bespoke-card rounded-2xl overflow-hidden transition-all duration-200">
+            <div className="h-1 bg-emerald-500" />
+            <div className="p-4">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold text-emerald-600 uppercase tracking-wider">
+                  Positive
+                </span>
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+              </div>
+              <p className="text-2xl sm:text-3xl font-extrabold text-emerald-700 mt-1.5 tracking-tight tabular-nums">
+                {kpis?.positiveCount || 0}
+              </p>
+              <div className="mt-2 space-y-1">
+                <div className="h-1 w-full bg-emerald-100 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-emerald-500 rounded-full transition-all duration-500"
+                    style={{ width: `${Math.min(100, kpis?.positiveRatePercent || 0)}%` }}
+                  />
+                </div>
+                <p className="text-[10px] text-emerald-600/90 font-semibold tabular-nums">
+                  {kpis?.positiveRatePercent || 0}% positive rate
+                </p>
+              </div>
+            </div>
           </div>
 
           {/* Pending In-Progress */}
-          <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs hover:shadow-md transition">
-            <span className="text-[11px] font-semibold text-sky-600 uppercase tracking-wider block">
-              Pending
-            </span>
-            <p className="text-2xl sm:text-3xl font-extrabold text-sky-700 mt-1.5 tracking-tight">
-              {kpis?.pendingCount || 0}
-            </p>
-            <p className="text-[10px] text-sky-600/80 mt-1">In communication</p>
+          <div className="bespoke-card rounded-2xl overflow-hidden transition-all duration-200">
+            <div className="h-1 bg-sky-500" />
+            <div className="p-4">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold text-sky-600 uppercase tracking-wider">
+                  Pending
+                </span>
+                <MessageCircle className="w-3.5 h-3.5 text-sky-500" />
+              </div>
+              <p className="text-2xl sm:text-3xl font-extrabold text-sky-700 mt-1.5 tracking-tight tabular-nums">
+                {kpis?.pendingCount || 0}
+              </p>
+              <p className="text-[10px] text-sky-600/80 mt-1.5 font-medium">In communication</p>
+            </div>
           </div>
 
           {/* Negative / Lost */}
-          <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs hover:shadow-md transition">
-            <span className="text-[11px] font-semibold text-rose-600 uppercase tracking-wider block">
-              Negative / Lost
-            </span>
-            <p className="text-2xl sm:text-3xl font-extrabold text-rose-700 mt-1.5 tracking-tight">
-              {kpis?.negativeCount || 0}
-            </p>
-            <p className="text-[10px] text-rose-600/80 mt-1">Declined or closed</p>
+          <div className="bespoke-card rounded-2xl overflow-hidden transition-all duration-200">
+            <div className="h-1 bg-rose-500" />
+            <div className="p-4">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold text-rose-600 uppercase tracking-wider">
+                  Negative / Lost
+                </span>
+                <AlertCircle className="w-3.5 h-3.5 text-rose-500" />
+              </div>
+              <p className="text-2xl sm:text-3xl font-extrabold text-rose-700 mt-1.5 tracking-tight tabular-nums">
+                {kpis?.negativeCount || 0}
+              </p>
+              <p className="text-[10px] text-rose-600/80 mt-1.5 font-medium">Declined or closed</p>
+            </div>
           </div>
         </div>
 
         {/* 4. Velocity & Secondary Health Metrics */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
-          <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
+          <div className="bespoke-card rounded-2xl p-4 transition-all duration-200">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+              <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
                 Reply Rate
               </span>
-              <Activity className="w-3.5 h-3.5 text-indigo-500" />
+              <div className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                <Activity className="w-3.5 h-3.5" />
+              </div>
             </div>
-            <p className="text-2xl font-bold text-slate-900 mt-1">{kpis?.replyRatePercent || 0}%</p>
+            <p className="text-2xl font-extrabold text-slate-900 mt-1.5 tabular-nums">{kpis?.replyRatePercent || 0}%</p>
             <p className="text-[10px] text-slate-400 mt-0.5">Yes/No answers out of valid followed</p>
           </div>
 
-          <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
+          <div className="bespoke-card rounded-2xl p-4 transition-all duration-200">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+              <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
                 Days to 1st Contact
               </span>
-              <Clock className="w-3.5 h-3.5 text-blue-500" />
+              <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
+                <Clock className="w-3.5 h-3.5" />
+              </div>
             </div>
-            <p className="text-2xl font-bold text-slate-900 mt-1">
+            <p className="text-2xl font-extrabold text-slate-900 mt-1.5 tabular-nums">
               {kpis?.daysToFirstContact !== null && kpis?.daysToFirstContact !== undefined
                 ? `${kpis.daysToFirstContact}d`
                 : '—'}
@@ -606,31 +655,35 @@ export default function SchoolDashboard({
             <p className="text-[10px] text-slate-400 mt-0.5">Average intake to initial note</p>
           </div>
 
-          <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
+          <div className="bespoke-card rounded-2xl p-4 transition-all duration-200">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+              <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
                 New Leads (7d)
               </span>
-              <Sparkles className="w-3.5 h-3.5 text-emerald-500" />
+              <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                <Sparkles className="w-3.5 h-3.5" />
+              </div>
             </div>
-            <p className="text-2xl font-bold text-emerald-700 mt-1">{kpis?.newLeadsLast7Days || 0}</p>
+            <p className="text-2xl font-extrabold text-emerald-700 mt-1.5 tabular-nums">{kpis?.newLeadsLast7Days || 0}</p>
             <p className="text-[10px] text-emerald-600/80 mt-0.5">Fresh leads in past week</p>
           </div>
 
-          <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
+          <div className="bespoke-card rounded-2xl p-4 transition-all duration-200">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-amber-600 uppercase tracking-wider">
+              <span className="text-[11px] font-bold text-amber-600 uppercase tracking-wider">
                 Going Cold (3d+)
               </span>
-              <Flame className="w-3.5 h-3.5 text-amber-500" />
+              <div className="w-7 h-7 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
+                <Flame className="w-3.5 h-3.5" />
+              </div>
             </div>
-            <p className="text-2xl font-bold text-amber-700 mt-1">{kpis?.goingColdAlertCount || 0}</p>
+            <p className="text-2xl font-extrabold text-amber-700 mt-1.5 tabular-nums">{kpis?.goingColdAlertCount || 0}</p>
             <p className="text-[10px] text-amber-600/80 mt-0.5">Pending leads with no recent touch</p>
           </div>
         </div>
 
         {/* 5. Clickable Feedback Split Bar */}
-        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-3">
+        <div className="bespoke-card rounded-2xl p-5 space-y-3">
           <div className="flex items-center justify-between">
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
               <span>Feedback Distribution</span>
@@ -1320,8 +1373,8 @@ export default function SchoolDashboard({
         />
       )}
 
-      <footer className="py-6 text-center text-xs text-slate-400 border-t border-slate-200 bg-white">
-        {tenantConfig?.dashboardTitle || 'School Admissions'} · Powered by Multi-Tenant Follow-Up Engine
+      <footer className="py-6 text-center text-xs text-slate-400 border-t border-slate-200/80 bg-white/80">
+        {tenantConfig?.dashboardTitle || 'Client Workspace'} · Powered by Multi-Tenant Lead Follow-Up Engine
       </footer>
     </div>
   );
