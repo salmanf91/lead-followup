@@ -1,3 +1,5 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap');
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -5,14 +7,24 @@
 :root {
   --brand-primary: #10457C;
   --chilli-red: #DA2C38;
+  --surface-canvas: #F6F8FC;
 }
 
 body {
   color: #0f172a;
-  background-color: #f8fafc;
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
+  background-color: var(--surface-canvas);
+  font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+code, pre, .font-mono {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
 /* Logical properties for bilingual LTR & RTL support */
@@ -26,6 +38,26 @@ body {
 
 .border-brand {
   border-color: var(--brand-primary);
+}
+
+/* Subtle Architectural Surface & Grid Helpers */
+.surface-canvas {
+  background-color: #F6F8FC;
+  background-image:
+    radial-gradient(at 0% 0%, rgba(16, 69, 124, 0.055) 0px, transparent 50%),
+    radial-gradient(at 100% 0%, rgba(218, 44, 56, 0.035) 0px, transparent 45%);
+}
+
+.hero-grid-pattern {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.06) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+.dot-pattern-subtle {
+  background-image: radial-gradient(rgba(16, 69, 124, 0.09) 1px, transparent 1px);
+  background-size: 20px 20px;
 }
 
 /* Custom Scrollbar */
@@ -47,9 +79,24 @@ body {
   background: #94a3b8;
 }
 
-/* Bespoke Glassmorphism Card Style */
+/* Bespoke Glassmorphism & Card Depth */
 .glass-panel {
-  background: rgba(255, 255, 255, 0.95);
-  backdrop-filter: blur(12px);
-  border: 1px solid rgba(16, 69, 124, 0.08);
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(16px);
+  border: 1px solid rgba(15, 23, 42, 0.06);
+}
+
+.bespoke-card {
+  background: #ffffff;
+  border: 1px solid rgba(226, 232, 240, 0.85);
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.03),
+    0 6px 20px -4px rgba(16, 69, 124, 0.06);
+}
+
+.bespoke-card:hover {
+  border-color: rgba(16, 69, 124, 0.18);
+  box-shadow:
+    0 4px 10px -2px rgba(15, 23, 42, 0.04),
+    0 16px 32px -6px rgba(16, 69, 124, 0.10);
 }

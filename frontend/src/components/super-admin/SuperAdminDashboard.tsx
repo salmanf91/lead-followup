@@ -5,22 +5,20 @@ import {
   Building2,
   Users,
   Shield,
-  ShieldAlert,
   RefreshCw,
   Search,
   Plus,
-  SlidersHorizontal,
-  ExternalLink,
   CheckCircle2,
   AlertTriangle,
   Clock,
-  Calendar,
   LogOut,
   X,
   FileSpreadsheet,
-  Layers,
   Sparkles,
   Eye,
+  ArrowRight,
+  Database,
+  TrendingUp,
 } from 'lucide-react';
 import { getTenants, triggerTenantSync, impersonateTenant } from '../../lib/api';
 import { TenantRecord, AuthUser } from '../../types';
@@ -121,38 +119,40 @@ export default function SuperAdminDashboard({
   const totalUsersAcrossSchools = tenants.reduce((acc, t) => acc + (t.user_count || 0), 0);
   const totalLeadsAcrossSchools = tenants.reduce((acc, t) => acc + (t.lead_count || 0), 0);
 
+  const activeRatio = totalSchools > 0 ? Math.round((activeSchools / totalSchools) * 100) : 0;
+
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-slate-900 font-sans antialiased flex flex-col">
+    <div className="min-h-screen surface-canvas text-slate-900 font-sans antialiased flex flex-col">
       {/* 1. Bespoke Header */}
-      <header className="bg-white/90 backdrop-blur-md border-b border-slate-200/90 px-4 sm:px-8 py-3.5 sticky top-0 z-30 shadow-xs flex flex-wrap items-center justify-between gap-4">
+      <header className="glass-panel border-b border-slate-200/80 px-4 sm:px-8 py-3.5 sticky top-0 z-30 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-4">
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-3">
             <ChilliPagesLogo height={26} className="h-6 w-auto" />
             <span className="hidden sm:inline-block w-px h-5 bg-slate-200" />
             <div className="hidden sm:block">
-              <span className="text-xs font-bold uppercase tracking-wider text-[#10457C]">
+              <span className="text-xs font-extrabold uppercase tracking-wider text-[#10457C]">
                 Lead Follow-Up Cloud
               </span>
-              <span className="text-[10px] text-slate-400 block -mt-0.5">Super Admin Console</span>
+              <span className="text-[10px] text-slate-400 font-medium block -mt-0.5">Super Admin Console</span>
             </div>
           </div>
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#F0F5FA] text-[#10457C] border border-[#10457C]/15">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#F0F5FA] text-[#10457C] border border-[#10457C]/15 shadow-2xs">
             <Shield className="w-3 h-3 text-[#DA2C38]" />
-            Enterprise Multi-Tenant
+            <span>Enterprise Multi-Tenant</span>
           </span>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
           <button
             onClick={fetchTenants}
-            className="p-2 text-slate-500 hover:text-[#10457C] hover:bg-[#F0F5FA] rounded-xl transition"
-            title="Refresh tenants"
+            className="p-2 text-slate-500 hover:text-[#10457C] bg-white hover:bg-[#F0F5FA] border border-slate-200/80 rounded-xl transition shadow-2xs"
+            title="Refresh directory"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-[#10457C]' : ''}`} />
           </button>
 
-          <div className="flex items-center gap-2.5 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-xl">
-            <div className="w-6 h-6 rounded-lg bg-[#10457C] text-white font-bold text-xs flex items-center justify-center shadow-xs">
+          <div className="flex items-center gap-2.5 bg-white border border-slate-200/90 px-3 py-1.5 rounded-xl shadow-2xs">
+            <div className="w-6 h-6 rounded-lg bg-gradient-to-br from-[#10457C] to-[#0A2B4E] text-white font-bold text-xs flex items-center justify-center shadow-xs">
               {currentUser.name.charAt(0)}
             </div>
             <div className="text-start hidden sm:block">
@@ -165,7 +165,7 @@ export default function SuperAdminDashboard({
 
           <button
             onClick={onLogout}
-            className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition"
+            className="p-2 text-slate-400 hover:text-rose-600 bg-white hover:bg-rose-50 border border-slate-200/80 rounded-xl transition shadow-2xs"
             title="Sign Out"
           >
             <LogOut className="w-4 h-4" />
@@ -177,14 +177,14 @@ export default function SuperAdminDashboard({
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-8 space-y-6">
         {/* Banner Notification */}
         {bannerNotice && (
-          <div className="p-4 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-2xl flex items-center justify-between text-xs font-semibold shadow-xs animate-in fade-in">
+          <div className="p-4 bg-emerald-50/95 border border-emerald-200 text-emerald-900 rounded-2xl flex items-center justify-between text-xs font-semibold shadow-xs animate-in fade-in">
             <div className="flex items-center gap-2.5">
               <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
               <span>{bannerNotice}</span>
             </div>
             <button
               onClick={() => setBannerNotice(null)}
-              className="text-emerald-700 hover:text-emerald-900 p-1"
+              className="text-emerald-700 hover:text-emerald-900 p-1 rounded-lg hover:bg-emerald-100/70 transition"
             >
               <X className="w-4 h-4" />
             </button>
@@ -192,30 +192,45 @@ export default function SuperAdminDashboard({
         )}
 
         {/* Hero Card Banner */}
-        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0A2B4E] via-[#10457C] to-[#0D3763] text-white p-6 sm:p-8 shadow-bespoke">
-          <div className="absolute end-0 top-0 -translate-y-12 translate-x-12 w-96 h-96 bg-[#DA2C38]/15 rounded-full blur-3xl pointer-events-none" />
-          <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-            <div className="space-y-2">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 backdrop-blur-md text-xs font-medium text-white/90 border border-white/15">
-                <Sparkles className="w-3.5 h-3.5 text-[#DA2C38]" />
+        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#071D36] via-[#10457C] to-[#0D3763] text-white p-6 sm:p-8 shadow-navy-glow border border-white/10">
+          <div className="absolute inset-0 hero-grid-pattern opacity-45 pointer-events-none" />
+          <div className="absolute end-0 top-0 -translate-y-16 translate-x-12 w-96 h-96 bg-[#DA2C38]/20 rounded-full blur-3xl pointer-events-none" />
+          <div className="absolute start-0 bottom-0 translate-y-20 -translate-x-12 w-72 h-72 bg-sky-400/15 rounded-full blur-3xl pointer-events-none" />
+
+          <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+            <div className="space-y-3 max-w-2xl">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 backdrop-blur-md text-[11px] font-semibold text-white/95 border border-white/15">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                <Sparkles className="w-3.5 h-3.5 text-[#FF7B85]" />
                 <span>Unified Multi-Tenant Lead Infrastructure</span>
               </div>
-              <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
+              <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight leading-tight">
                 Client Portals & Lead Follow-Up Directory
               </h2>
-              <p className="text-white/80 text-xs sm:text-sm max-w-xl leading-relaxed">
+              <p className="text-sky-100/80 text-xs sm:text-sm max-w-xl leading-relaxed">
                 Configure white-label branding, manage follow-up teams, monitor live Google Sheets sync pipelines, and oversee client campaigns across any industry.
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-col sm:flex-row lg:flex-col items-stretch sm:items-center lg:items-end gap-3 shrink-0">
               <button
                 onClick={() => setIsCreateOpen(true)}
-                className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-white text-[#10457C] hover:bg-[#F0F5FA] font-bold text-xs sm:text-sm transition-all shadow-lg shadow-black/20 hover:scale-[1.02] active:scale-[0.98]"
+                className="group inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-white text-[#10457C] hover:bg-[#F0F5FA] font-extrabold text-xs sm:text-sm transition-all shadow-lg shadow-black/25 hover:scale-[1.02] active:scale-[0.98]"
               >
                 <Plus className="w-4 h-4 text-[#DA2C38] stroke-[3]" />
                 <span>Provision New Client</span>
               </button>
+
+              <div className="inline-flex items-center justify-center gap-3 px-3.5 py-2 rounded-xl bg-white/10 backdrop-blur-md border border-white/15 text-[11px] text-sky-100">
+                <span className="flex items-center gap-1.5">
+                  <TrendingUp className="w-3.5 h-3.5 text-emerald-300" />
+                  <strong className="text-white tabular-nums">{totalLeadsAcrossSchools.toLocaleString()}</strong> leads tracked
+                </span>
+                <span className="text-white/25">|</span>
+                <span>
+                  <strong className="text-white tabular-nums">{activeRatio}%</strong> active
+                </span>
+              </div>
             </div>
           </div>
         </div>
@@ -223,64 +238,96 @@ export default function SuperAdminDashboard({
         {/* 3. Metric KPI Cards */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           {/* Card 1: Total Clients */}
-          <div className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-bespoke hover:shadow-bespoke-hover transition-all">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[#10457C]">
-                Total Clients
-              </span>
-              <div className="w-8 h-8 rounded-xl bg-[#F0F5FA] text-[#10457C] flex items-center justify-center">
-                <Building2 className="w-4 h-4" />
+          <div className="bespoke-card rounded-2xl overflow-hidden transition-all duration-200">
+            <div className="h-1 bg-gradient-to-r from-[#10457C] to-sky-500" />
+            <div className="p-5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  Total Clients
+                </span>
+                <div className="w-9 h-9 rounded-xl bg-[#F0F5FA] text-[#10457C] border border-[#10457C]/10 flex items-center justify-center">
+                  <Building2 className="w-4 h-4" />
+                </div>
+              </div>
+              <p className="text-3xl font-extrabold text-slate-900 mt-2.5 tabular-nums tracking-tight">{totalSchools}</p>
+              <div className="flex items-center justify-between mt-2">
+                <span className="text-[11px] text-slate-500">Provisioned portals</span>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#F0F5FA] text-[#10457C] tabular-nums">
+                  {totalLeadsAcrossSchools} leads
+                </span>
               </div>
             </div>
-            <p className="text-3xl font-black text-slate-900 mt-2">{totalSchools}</p>
-            <p className="text-[11px] text-slate-500 mt-0.5">Provisioned client portals</p>
           </div>
 
           {/* Card 2: Active Portals */}
-          <div className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-bespoke hover:shadow-bespoke-hover transition-all">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">
-                Active Portals
-              </span>
-              <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-                <CheckCircle2 className="w-4 h-4" />
+          <div className="bespoke-card rounded-2xl overflow-hidden transition-all duration-200">
+            <div className="h-1 bg-gradient-to-r from-emerald-500 to-teal-400" />
+            <div className="p-5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">
+                  Active Portals
+                </span>
+                <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 border border-emerald-200/70 flex items-center justify-center">
+                  <CheckCircle2 className="w-4 h-4" />
+                </div>
+              </div>
+              <p className="text-3xl font-extrabold text-emerald-700 mt-2.5 tabular-nums tracking-tight">{activeSchools}</p>
+              <div className="flex items-center justify-between mt-2">
+                <span className="text-[11px] text-slate-500">Live workspaces</span>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 tabular-nums">
+                  {activeRatio}% online
+                </span>
               </div>
             </div>
-            <p className="text-3xl font-black text-emerald-700 mt-2">{activeSchools}</p>
-            <p className="text-[11px] text-emerald-600/80 mt-0.5">Live lead follow-up portals</p>
           </div>
 
           {/* Card 3: Google Sheets Sync */}
-          <div className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-bespoke hover:shadow-bespoke-hover transition-all">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-sky-700">
-                Sync Pipelines
-              </span>
-              <div className="w-8 h-8 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center">
-                <FileSpreadsheet className="w-4 h-4" />
+          <div className="bespoke-card rounded-2xl overflow-hidden transition-all duration-200">
+            <div className="h-1 bg-gradient-to-r from-sky-500 to-indigo-500" />
+            <div className="p-5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-sky-700">
+                  Sync Pipelines
+                </span>
+                <div className="w-9 h-9 rounded-xl bg-sky-50 text-sky-600 border border-sky-200/70 flex items-center justify-center">
+                  <FileSpreadsheet className="w-4 h-4" />
+                </div>
+              </div>
+              <p className="text-3xl font-extrabold text-sky-700 mt-2.5 tabular-nums tracking-tight">{hybridSyncSchools}</p>
+              <div className="flex items-center justify-between mt-2">
+                <span className="text-[11px] text-slate-500">Google Sheet bridges</span>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-50 text-sky-700">
+                  Hybrid mode
+                </span>
               </div>
             </div>
-            <p className="text-3xl font-black text-sky-700 mt-2">{hybridSyncSchools}</p>
-            <p className="text-[11px] text-sky-600/80 mt-0.5">Active Google Sheet bridges</p>
           </div>
 
           {/* Card 4: Total Users */}
-          <div className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-bespoke hover:shadow-bespoke-hover transition-all">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[#DA2C38]">
-                Team Accounts
-              </span>
-              <div className="w-8 h-8 rounded-xl bg-[#FDF2F3] text-[#DA2C38] flex items-center justify-center">
-                <Users className="w-4 h-4" />
+          <div className="bespoke-card rounded-2xl overflow-hidden transition-all duration-200">
+            <div className="h-1 bg-gradient-to-r from-[#DA2C38] to-rose-400" />
+            <div className="p-5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#DA2C38]">
+                  Team Accounts
+                </span>
+                <div className="w-9 h-9 rounded-xl bg-[#FDF2F3] text-[#DA2C38] border border-rose-200/70 flex items-center justify-center">
+                  <Users className="w-4 h-4" />
+                </div>
+              </div>
+              <p className="text-3xl font-extrabold text-slate-900 mt-2.5 tabular-nums tracking-tight">{totalUsersAcrossSchools}</p>
+              <div className="flex items-center justify-between mt-2">
+                <span className="text-[11px] text-slate-500">Advisors & admins</span>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FDF2F3] text-[#DA2C38] tabular-nums">
+                  {totalSchools > 0 ? (totalUsersAcrossSchools / totalSchools).toFixed(1) : '0'} / client
+                </span>
               </div>
             </div>
-            <p className="text-3xl font-black text-[#DA2C38] mt-2">{totalUsersAcrossSchools}</p>
-            <p className="text-[11px] text-slate-500 mt-0.5">Advisors & client admins</p>
           </div>
         </div>
 
         {/* 4. Filter & Search Bar */}
-        <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-bespoke flex flex-wrap items-center justify-between gap-4">
+        <div className="bespoke-card rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-3 flex-1 min-w-[280px]">
             {/* Search Input */}
             <div className="relative flex-1 max-w-md">
@@ -290,7 +337,7 @@ export default function SuperAdminDashboard({
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search client by name, slug or title..."
-                className="w-full ps-10 pe-9 py-2.5 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-[#10457C]/20 focus:border-[#10457C] focus:outline-none transition-all"
+                className="w-full ps-10 pe-9 py-2.5 text-xs sm:text-sm bg-slate-50/80 border border-slate-200/90 rounded-xl focus:bg-white focus:ring-2 focus:ring-[#10457C]/15 focus:border-[#10457C] focus:outline-none transition-all"
               />
               {search && (
                 <button
@@ -303,12 +350,12 @@ export default function SuperAdminDashboard({
             </div>
 
             {/* Segmented Filter Pills */}
-            <div className="flex items-center bg-slate-100 p-1 rounded-xl text-xs border border-slate-200/60">
+            <div className="flex items-center bg-slate-100/90 p-1 rounded-xl text-xs border border-slate-200/70">
               {(['ALL', 'ACTIVE', 'SUSPENDED'] as const).map((s) => (
                 <button
                   key={s}
                   onClick={() => setStatusFilter(s)}
-                  className={`px-3 py-1.5 rounded-lg font-semibold transition-all ${
+                  className={`px-3.5 py-1.5 rounded-lg font-semibold transition-all ${
                     statusFilter === s
                       ? 'bg-white text-[#10457C] shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
@@ -320,7 +367,7 @@ export default function SuperAdminDashboard({
             </div>
           </div>
 
-          <div className="text-xs text-slate-500 font-medium">
+          <div className="text-xs text-slate-500 font-medium tabular-nums">
             Showing <strong className="text-slate-900">{filteredTenants.length}</strong> of{' '}
             <strong className="text-slate-900">{tenants.length}</strong> clients
           </div>
@@ -338,8 +385,8 @@ export default function SuperAdminDashboard({
             <p className="font-semibold">{error}</p>
           </div>
         ) : filteredTenants.length === 0 ? (
-          <div className="bg-white rounded-3xl border border-slate-200 p-12 text-center shadow-bespoke">
-            <div className="w-16 h-16 bg-[#F0F5FA] text-[#10457C] rounded-2xl flex items-center justify-center mx-auto mb-4">
+          <div className="bespoke-card rounded-3xl p-12 text-center">
+            <div className="w-16 h-16 bg-[#F0F5FA] text-[#10457C] rounded-2xl flex items-center justify-center mx-auto mb-4 border border-[#10457C]/10">
               <Building2 className="w-8 h-8" />
             </div>
             <h3 className="text-base font-bold text-slate-900">No clients found</h3>
@@ -366,22 +413,31 @@ export default function SuperAdminDashboard({
               return (
                 <div
                   key={t.id}
-                  className="bg-white rounded-3xl border border-slate-200/90 shadow-bespoke hover:shadow-bespoke-hover hover:-translate-y-1 transition-all duration-300 flex flex-col justify-between overflow-hidden group"
+                  className="bespoke-card rounded-3xl hover:-translate-y-1 transition-all duration-300 flex flex-col justify-between overflow-hidden group relative"
                 >
-                  {/* Top Bar of Card */}
-                  <div className="p-6 space-y-4">
+                  {/* Dynamic Brand Top Accent Strip */}
+                  <div className="h-1.5 w-full" style={{ backgroundColor: brandColor }} />
+
+                  {/* Subtle Brand Corner Glow */}
+                  <div
+                    className="absolute top-1.5 end-0 w-40 h-40 rounded-full blur-2xl opacity-[0.07] pointer-events-none"
+                    style={{ backgroundColor: brandColor }}
+                  />
+
+                  {/* Top Bar & Body of Card */}
+                  <div className="p-6 space-y-5 relative">
                     {/* Header: Client Logo & Title */}
                     <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-center gap-3 min-w-0">
+                      <div className="flex items-center gap-3.5 min-w-0">
                         {t.logo_url ? (
                           <img
                             src={t.logo_url}
                             alt={t.name}
-                            className="w-12 h-12 rounded-2xl object-contain border border-slate-200/80 bg-white p-1.5 shadow-xs shrink-0"
+                            className="w-12 h-12 rounded-2xl object-contain border border-slate-200/90 bg-white p-1.5 shadow-xs shrink-0 ring-1 ring-slate-900/[0.03]"
                           />
                         ) : (
                           <div
-                            className="w-12 h-12 rounded-2xl flex items-center justify-center font-black text-white text-lg shrink-0 shadow-sm"
+                            className="w-12 h-12 rounded-2xl flex items-center justify-center font-extrabold text-white text-lg shrink-0 shadow-sm ring-2 ring-white"
                             style={{ backgroundColor: brandColor }}
                           >
                             {t.name.charAt(0)}
@@ -392,8 +448,17 @@ export default function SuperAdminDashboard({
                             {t.name}
                           </h3>
                           <p className="text-xs text-slate-500 truncate mt-0.5" title={t.dashboard_title}>
-                            {t.dashboard_title || 'Lead Follow-Up'}
+                            {t.dashboard_title || 'Lead Follow-Up Workspace'}
                           </p>
+                          <div className="flex items-center gap-1.5 mt-1">
+                            <code className="text-[10px] font-mono text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded-md">
+                              @{t.slug}
+                            </code>
+                            <span className="text-[10px] text-slate-400 flex items-center gap-1">
+                              <Clock className="w-2.5 h-2.5" />
+                              {t.timezone || 'UTC'}
+                            </span>
+                          </div>
                         </div>
                       </div>
 
@@ -401,8 +466,8 @@ export default function SuperAdminDashboard({
                       <span
                         className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold shrink-0 ${
                           t.status === 'ACTIVE'
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                            : 'bg-amber-50 text-amber-700 border border-amber-200'
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/80'
+                            : 'bg-amber-50 text-amber-700 border border-amber-200/80'
                         }`}
                       >
                         <span
@@ -414,80 +479,90 @@ export default function SuperAdminDashboard({
                       </span>
                     </div>
 
-                    {/* 3 Metric Summary Boxes */}
-                    <div className="grid grid-cols-3 gap-2 pt-1 text-center">
-                      <div className="bg-[#F0F5FA] border border-[#10457C]/10 rounded-2xl p-2.5">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
+                    {/* Unified Metric Strip */}
+                    <div className="grid grid-cols-3 divide-x divide-slate-200/80 bg-slate-50/80 border border-slate-200/80 rounded-2xl py-3 text-center">
+                      <div className="px-2">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
                           Leads
                         </span>
-                        <span className="text-lg font-black text-[#10457C]">
-                          {t.lead_count || 0}
+                        <span className="text-lg font-extrabold text-[#10457C] tabular-nums mt-0.5 block">
+                          {(t.lead_count || 0).toLocaleString()}
                         </span>
                       </div>
-                      <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-2.5">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
+                      <div className="px-2">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
                           Campaigns
                         </span>
-                        <span className="text-lg font-black text-slate-800">
+                        <span className="text-lg font-extrabold text-slate-800 tabular-nums mt-0.5 block">
                           {t.campaign_count || 0}
                         </span>
                       </div>
-                      <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-2.5">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
+                      <div className="px-2">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
                           Team
                         </span>
-                        <span className="text-lg font-black text-slate-800">
+                        <span className="text-lg font-extrabold text-slate-800 tabular-nums mt-0.5 block">
                           {t.user_count || 0}
                         </span>
                       </div>
                     </div>
 
                     {/* Integration & Health Details */}
-                    <div className="space-y-2 pt-1 text-xs border-t border-slate-100">
-                      {/* Google Sheet Sync Health */}
+                    <div className="space-y-2.5 pt-1 text-xs">
+                      {/* Data Mode & Sync Status */}
                       <div className="flex items-center justify-between">
                         <span className="text-slate-500 font-medium flex items-center gap-1.5">
-                          <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-                          <span>Google Sheet Sync</span>
+                          {t.data_mode === 'HYBRID_SHEET' ? (
+                            <>
+                              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
+                              <span>Google Sheet Sync</span>
+                            </>
+                          ) : (
+                            <>
+                              <Database className="w-3.5 h-3.5 text-indigo-600" />
+                              <span>Direct / CSV Mode</span>
+                            </>
+                          )}
                         </span>
-                        {t.last_synced_at ? (
-                          <span className="text-[11px] font-semibold text-emerald-700 flex items-center gap-1">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                            {new Date(t.last_synced_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                          </span>
+                        {t.data_mode === 'HYBRID_SHEET' ? (
+                          t.last_synced_at ? (
+                            <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/70 px-2 py-0.5 rounded-full flex items-center gap-1">
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                              {new Date(t.last_synced_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            </span>
+                          ) : (
+                            <span className="text-[11px] text-slate-400 italic">Pending first sync</span>
+                          )
                         ) : (
-                          <span className="text-[11px] text-slate-400 italic">Not synced yet</span>
+                          <span className="text-[11px] font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200/70 px-2 py-0.5 rounded-full">
+                            Native CRM
+                          </span>
                         )}
                       </div>
 
                       {t.last_sync_error && (
-                        <div className="text-[10px] text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-2 font-medium">
-                          ⚠ Sync Warning: {t.last_sync_error}
+                        <div className="text-[10px] text-rose-700 bg-rose-50 border border-rose-200 rounded-xl p-2.5 font-medium flex items-start gap-1.5">
+                          <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-rose-600" />
+                          <span>{t.last_sync_error}</span>
                         </div>
                       )}
 
-                      {/* Brand Primary Color Swatch */}
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-slate-500 font-medium">Brand Color</span>
+                      {/* Brand Color & Subscription Row */}
+                      <div className="flex items-center justify-between text-[11px] pt-2 border-t border-slate-100">
                         <div className="flex items-center gap-1.5">
                           <span
-                            className="w-3.5 h-3.5 rounded-full border border-black/10 shadow-xs"
+                            className="w-3 h-3 rounded-full border border-black/10 shadow-2xs"
                             style={{ backgroundColor: brandColor }}
                           />
-                          <code className="text-slate-600 font-mono text-[10px]">{brandColor}</code>
+                          <code className="text-slate-500 font-mono text-[10px]">{brandColor}</code>
                         </div>
-                      </div>
-
-                      {/* License Plan & Renewal */}
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-slate-500 font-medium">Subscription</span>
                         <div className="flex items-center gap-1.5">
-                          <span className="px-2 py-0.5 rounded-md font-bold text-[10px] bg-slate-100 text-slate-700">
+                          <span className="px-2 py-0.5 rounded-md font-bold text-[10px] bg-slate-100 text-slate-700 border border-slate-200/60">
                             {t.plan_type}
                           </span>
                           {t.renewal_date && (
                             <span className="text-slate-400 text-[10px]">
-                              Renews {new Date(t.renewal_date).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}
+                              · {new Date(t.renewal_date).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}
                             </span>
                           )}
                         </div>
@@ -496,30 +571,33 @@ export default function SuperAdminDashboard({
                   </div>
 
                   {/* Card Action Footer */}
-                  <div className="p-4 bg-slate-50/70 border-t border-slate-200/80 flex items-center justify-between gap-2">
+                  <div className="px-5 py-3.5 bg-slate-50/80 border-t border-slate-200/80 flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5">
-                      {/* Sync Button */}
-                      {t.data_mode === 'HYBRID_SHEET' && (
+                      {t.data_mode === 'HYBRID_SHEET' ? (
                         <button
                           onClick={() => handleSyncNow(t.id)}
                           disabled={syncingId === t.id}
-                          className="p-2 text-slate-600 hover:text-[#10457C] hover:bg-white rounded-xl border border-transparent hover:border-slate-200 transition disabled:opacity-50 shadow-2xs"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 hover:text-[#10457C] bg-white hover:bg-[#F0F5FA] rounded-xl border border-slate-200/80 transition disabled:opacity-50 shadow-2xs"
                           title="Trigger immediate Google Sheet sync"
                         >
-                          <RefreshCw className={`w-3.5 h-3.5 ${syncingId === t.id ? 'animate-spin text-[#10457C]' : ''}`} />
+                          <RefreshCw className={`w-3 h-3 ${syncingId === t.id ? 'animate-spin text-[#10457C]' : ''}`} />
+                          <span>{syncingId === t.id ? 'Syncing...' : 'Sync'}</span>
                         </button>
+                      ) : (
+                        <span className="text-[11px] text-slate-400 font-medium">Ready to manage</span>
                       )}
                     </div>
 
-                    {/* View Client Details Action */}
+                    {/* View Client Workspace Action */}
                     <button
                       onClick={() => handleViewClient(t)}
                       disabled={viewingId === t.id || t.status !== 'ACTIVE'}
-                      className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-bold text-white bg-[#10457C] hover:bg-[#0A2B4E] rounded-xl shadow-xs transition active:scale-95 disabled:opacity-50"
-                      title="View client details, manage settings, users, and import CSV data"
+                      className="group/btn inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-[#10457C] hover:bg-[#0A2B4E] rounded-xl shadow-xs transition-all active:scale-95 disabled:opacity-50"
+                      title="View client workspace, manage settings, users, and import CSV data"
                     >
                       <Eye className="w-3.5 h-3.5 text-sky-300" />
-                      <span>{viewingId === t.id ? 'Loading...' : 'View'}</span>
+                      <span>{viewingId === t.id ? 'Opening...' : 'View'}</span>
+                      <ArrowRight className="w-3.5 h-3.5 text-sky-200 transition-transform group-hover/btn:translate-x-0.5" />
                     </button>
                   </div>
                 </div>
