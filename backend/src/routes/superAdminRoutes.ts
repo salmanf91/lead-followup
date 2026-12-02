@@ -57,6 +57,104 @@ superAdminRouter.get('/tenants', async (_req: Request, res: Response): Promise<v
 });
 
 /**
+ * GET /api/super-admin/analytics/daily-leads
+ * Returns total lead counts, unclear/missing-date counts, and dense calendar-day intake series
+ * across all non-archived clients or a specific client.
+ */
+superAdminRouter.get('/analytics/daily-leads', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const rawTenantId = typeof req.query.tenantId === 'string' ? req.query.tenantId.trim() : 'ALL';
+    const isAll = !rawTenantId || rawTenantId.toUpperCase() === 'ALL';
+    const requestedDays = parseInt(String(req.query.days || '31'), 10);
+    const windowDays = Math.min(90, Math.max(7, Number.isFinite(requestedDays) ? requestedDays : 31));
+
+    const whereClause = isAll ? `t.status <> 'ARCHIVED'` : `l.tenant_id = $1`;
+    const params = isAll ? [] : [rawTenantId];
+
+    const summaryRes = await query(
+      `SELECT
+         COUNT(*)::int AS total_leads,
+         COUNT(*) FILTER (WHERE l.lead_date IS NOT NULL)::int AS dated_leads,
+         COUNT(*) FILTER (WHERE l.lead_date IS NULL)::int AS unclear_date_count,
+         MIN(l.lead_date)::text AS min_date,
+         MAX(l.lead_date)::text AS max_date
+       FROM leads l
+       JOIN tenants t ON t.id = l.tenant_id
+       WHERE ${whereClause}`,
+      params
+    );
+
+    const summary = summaryRes.rows[0] || {};
+    const totalLeads = Number(summary.total_leads || 0);
+    const datedLeadsCount = Number(summary.dated_leads || 0);
+    const unclearDateCount = Number(summary.unclear_date_count || 0);
+    const maxDateStr = summary.max_date ? String(summary.max_date).slice(0, 10) : null;
+    const minDateStr = summary.min_date ? String(summary.min_date).slice(0, 10) : null;
+
+    if (!maxDateStr || datedLeadsCount === 0) {
+      res.json({
+        totalLeads,
+        datedLeadsCount,
+        unclearDateCount,
+        series: [],
+      });
+      return;
+    }
+
+    const endDate = new Date(`${maxDateStr}T00:00:00Z`);
+    const candidateStart = new Date(endDate);
+    candidateStart.setUTCDate(candidateStart.getUTCDate() - (windowDays - 1));
+    const minDate = minDateStr ? new Date(`${minDateStr}T00:00:00Z`) : candidateStart;
+    const startDate = minDate > candidateStart ? minDate : candidateStart;
+
+    const startStr = startDate.toISOString().slice(0, 10);
+    const endStr = endDate.toISOString().slice(0, 10);
+
+    const dailyParams = isAll ? [startStr, endStr] : [rawTenantId, startStr, endStr];
+    const dailyWhere = isAll
+      ? `t.status <> 'ARCHIVED' AND l.lead_date BETWEEN $1::date AND $2::date`
+      : `l.tenant_id = $1 AND l.lead_date BETWEEN $2::date AND $3::date`;
+
+    const dailyRes = await query(
+      `SELECT l.lead_date::text AS day, COUNT(*)::int AS count
+       FROM leads l
+       JOIN tenants t ON t.id = l.tenant_id
+       WHERE ${dailyWhere}
+       GROUP BY l.lead_date
+       ORDER BY l.lead_date ASC`,
+      dailyParams
+    );
+
+    const countMap = new Map<string, number>();
+    for (const row of dailyRes.rows) {
+      const dayKey = String(row.day).slice(0, 10);
+      countMap.set(dayKey, Number(row.count || 0));
+    }
+
+    const series: Array<{ date: string; count: number }> = [];
+    const cursor = new Date(startDate);
+    while (cursor <= endDate) {
+      const iso = cursor.toISOString().slice(0, 10);
+      series.push({
+        date: iso,
+        count: countMap.get(iso) || 0,
+      });
+      cursor.setUTCDate(cursor.getUTCDate() + 1);
+    }
+
+    res.json({
+      totalLeads,
+      datedLeadsCount,
+      unclearDateCount,
+      series,
+    });
+  } catch (error) {
+    console.error('[SuperAdmin] Error computing daily leads analytics:', error);
+    res.status(500).json({ error: 'Failed to load daily lead analytics' });
+  }
+});
+
+/**
  * GET /api/super-admin/tenants/:id
  * Fetches single school tenant details with user, campaign, and lead counts.
  */

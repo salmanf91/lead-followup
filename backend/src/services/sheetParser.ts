@@ -1,4 +1,4 @@
-import { FeedbackStatus, PendingSubstatus } from '../types/index.js';
+import { FeedbackStatus, PendingSubstatus, PositiveSubstatus } from '../types/index.js';
 
 export interface ParsedNote {
   noteText: string;
@@ -9,6 +9,7 @@ export interface ParsedNote {
 
 export interface KeywordRules {
   positive?: string[];
+  positiveConverted?: string[];
   negative?: string[];
   invalidDuplicate?: string[];
   msgNoReply?: string[];
@@ -16,7 +17,25 @@ export interface KeywordRules {
   answeredNoDecision?: string[];
 }
 
-export const DEFAULT_KEYWORD_RULES: Required<KeywordRules> = {
+export const DEFAULT_CONVERTED_KEYWORDS: string[] = [
+  'converted',
+  'enrolled',
+  'enroled',
+  'admitted',
+  'admission done',
+  'admission completed',
+  'admission confirmed',
+  'completed admission',
+  'fee paid',
+  'fees paid',
+  'paid',
+  'joined',
+  'seat booked',
+  'confirmed',
+  'registered',
+];
+
+export const DEFAULT_KEYWORD_RULES: Required<Omit<KeywordRules, 'positiveConverted'>> = {
   positive: [
     'interested',
     'inerested',
@@ -214,9 +233,14 @@ export function classifyLeadStatus(
   sheetFeedback: string | null | undefined,
   allNotesText: string[],
   customRules?: KeywordRules | null
-): { feedbackStatus: FeedbackStatus; pendingSubstatus: PendingSubstatus | null } {
+): {
+  feedbackStatus: FeedbackStatus;
+  pendingSubstatus: PendingSubstatus | null;
+  positiveSubstatus: PositiveSubstatus | null;
+} {
   const rules = {
     positive: [...(customRules?.positive || []), ...DEFAULT_KEYWORD_RULES.positive],
+    positiveConverted: [...(customRules?.positiveConverted || []), ...DEFAULT_CONVERTED_KEYWORDS],
     negative: [...(customRules?.negative || []), ...DEFAULT_KEYWORD_RULES.negative],
     invalidDuplicate: [...(customRules?.invalidDuplicate || []), ...DEFAULT_KEYWORD_RULES.invalidDuplicate],
     msgNoReply: [...(customRules?.msgNoReply || []), ...DEFAULT_KEYWORD_RULES.msgNoReply],
@@ -235,27 +259,33 @@ export function classifyLeadStatus(
 
   // If no meaningful feedback and zero notes -> NOT_CONTACTED
   if (!combinedContent.trim()) {
-    return { feedbackStatus: 'NOT_CONTACTED', pendingSubstatus: null };
+    return { feedbackStatus: 'NOT_CONTACTED', pendingSubstatus: null, positiveSubstatus: null };
   }
 
   // 1. Check for INVALID_DUPLICATE
   for (const kw of rules.invalidDuplicate) {
     if (combinedContent.includes(kw.toLowerCase())) {
-      return { feedbackStatus: 'INVALID_DUPLICATE', pendingSubstatus: null };
+      return { feedbackStatus: 'INVALID_DUPLICATE', pendingSubstatus: null, positiveSubstatus: null };
     }
   }
 
   // 2. Check for NEGATIVE (Negative check before positive to avoid "not interested" matching "interested")
   for (const kw of rules.negative) {
     if (combinedContent.includes(kw.toLowerCase())) {
-      return { feedbackStatus: 'NEGATIVE', pendingSubstatus: null };
+      return { feedbackStatus: 'NEGATIVE', pendingSubstatus: null, positiveSubstatus: null };
     }
   }
 
-  // 3. Check for POSITIVE
+  // 3. Check for POSITIVE (distinguishing Converted vs Interested)
+  for (const kw of rules.positiveConverted) {
+    if (combinedContent.includes(kw.toLowerCase())) {
+      return { feedbackStatus: 'POSITIVE', pendingSubstatus: null, positiveSubstatus: 'CONVERTED' };
+    }
+  }
+
   for (const kw of rules.positive) {
     if (combinedContent.includes(kw.toLowerCase())) {
-      return { feedbackStatus: 'POSITIVE', pendingSubstatus: null };
+      return { feedbackStatus: 'POSITIVE', pendingSubstatus: null, positiveSubstatus: 'INTERESTED' };
     }
   }
 
@@ -288,6 +318,6 @@ export function classifyLeadStatus(
     }
   }
 
-  return { feedbackStatus: 'PENDING', pendingSubstatus: substatus };
+  return { feedbackStatus: 'PENDING', pendingSubstatus: substatus, positiveSubstatus: null };
 }
 

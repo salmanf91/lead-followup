@@ -113,9 +113,14 @@ describe('Milestone 3 — Hybrid Sync Engine & KPI Aggregation', () => {
     });
 
     it('classifies feedback status based on keyword rules', () => {
-      // Positive
+      // Positive (Interested vs Converted)
       const pos = classifyLeadStatus('Interested in KG', ['16.11.2026 | will visit tomorrow']);
       expect(pos.feedbackStatus).toBe('POSITIVE');
+      expect(pos.positiveSubstatus).toBe('INTERESTED');
+
+      const conv = classifyLeadStatus('Admitted', ['18.11.2026 | admission completed, fee paid']);
+      expect(conv.feedbackStatus).toBe('POSITIVE');
+      expect(conv.positiveSubstatus).toBe('CONVERTED');
 
       // Negative (e.g. not interested, dead lead)
       const neg = classifyLeadStatus('Not interested', ['father declined admission']);

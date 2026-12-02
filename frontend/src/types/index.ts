@@ -86,6 +86,10 @@ export interface DashboardOverview {
     answeredNoDecision: { count: number; percent: number };
     other: { count: number; percent: number };
   };
+  positiveBreakdown?: {
+    interested: { count: number; percent: number };
+    converted: { count: number; percent: number };
+  };
   funnel: {
     stage1: { completed: number; openWaiting: number };
     stage2: { completed: number; openWaiting: number };
@@ -114,6 +118,7 @@ export interface DashboardOverview {
     grade: string | null;
     feedbackStatus: string;
     pendingSubstatus: string | null;
+    positiveSubstatus?: 'INTERESTED' | 'CONVERTED' | null;
     campaignName: string;
     leadDate: string | null;
     lastUpdatedAt: string;
@@ -161,6 +166,7 @@ export interface LeadRecord {
   custom_fields?: Record<string, string> | null;
   feedback_status: 'POSITIVE' | 'PENDING' | 'NEGATIVE' | 'NOT_CONTACTED' | 'INVALID_DUPLICATE';
   pending_substatus: 'MSG_NO_REPLY' | 'CALLED_NO_ANSWER' | 'ANSWERED_NO_DECISION' | 'OTHER' | null;
+  positive_substatus?: 'INTERESTED' | 'CONVERTED' | null;
   is_duplicate: boolean;
   lead_date: string | null;
   first_contact_at: string | null;

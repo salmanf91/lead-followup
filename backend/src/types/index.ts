@@ -4,6 +4,7 @@ export type PlanType = 'ONE_TIME' | 'ANNUAL';
 export type UserRole = 'SUPER_ADMIN' | 'SCHOOL_ADMIN' | 'COUNSELOR';
 export type FeedbackStatus = 'POSITIVE' | 'PENDING' | 'NEGATIVE' | 'NOT_CONTACTED' | 'INVALID_DUPLICATE';
 export type PendingSubstatus = 'MSG_NO_REPLY' | 'CALLED_NO_ANSWER' | 'ANSWERED_NO_DECISION' | 'OTHER';
+export type PositiveSubstatus = 'INTERESTED' | 'CONVERTED';
 export type NoteSource = 'GOOGLE_SHEET' | 'WEB_APP';
 
 export interface Tenant {
@@ -60,6 +61,7 @@ export interface Lead {
   custom_fields?: Record<string, string>;
   feedback_status: FeedbackStatus;
   pending_substatus: PendingSubstatus | null;
+  positive_substatus?: PositiveSubstatus | null;
   is_duplicate: boolean;
   lead_date: string | null;
   first_contact_at: string | null;

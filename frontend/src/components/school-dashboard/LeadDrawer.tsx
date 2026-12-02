@@ -37,6 +37,7 @@ export default function LeadDrawer({ leadId, tenantId, isSuperAdmin = false, onC
   const [stage, setStage] = useState<number>(1);
   const [feedbackStatus, setFeedbackStatus] = useState<string>('PENDING');
   const [pendingSubstatus, setPendingSubstatus] = useState<string>('MSG_NO_REPLY');
+  const [positiveSubstatus, setPositiveSubstatus] = useState<'INTERESTED' | 'CONVERTED'>('INTERESTED');
   const [noteText, setNoteText] = useState<string>('');
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -57,6 +58,7 @@ export default function LeadDrawer({ leadId, tenantId, isSuperAdmin = false, onC
         setNotes(data.notes || []);
         setFeedbackStatus(data.lead.feedback_status || 'PENDING');
         setPendingSubstatus(data.lead.pending_substatus || 'MSG_NO_REPLY');
+        setPositiveSubstatus(data.lead.positive_substatus === 'CONVERTED' ? 'CONVERTED' : 'INTERESTED');
         // Default next stage = highest stage + 1 (max 5)
         const maxStage = (data.notes || []).reduce((max, n) => Math.max(max, n.stage), 0);
         setStage(Math.min(5, Math.max(1, maxStage + 1)));
@@ -91,6 +93,7 @@ export default function LeadDrawer({ leadId, tenantId, isSuperAdmin = false, onC
         noteText: noteText.trim(),
         feedbackStatus,
         pendingSubstatus: feedbackStatus === 'PENDING' ? pendingSubstatus : undefined,
+        positiveSubstatus: feedbackStatus === 'POSITIVE' ? positiveSubstatus : undefined,
         ...(tenantId ? { tenantId } : {}),
       });
 
@@ -109,10 +112,20 @@ export default function LeadDrawer({ leadId, tenantId, isSuperAdmin = false, onC
     }
   };
 
-  const getStatusBadge = (status: string) => {
+  const getStatusBadge = (status: string, posSub?: string | null) => {
     switch (status) {
       case 'POSITIVE':
-        return <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">Positive</span>;
+        return (
+          <span
+            className={`px-2.5 py-1 text-xs font-semibold rounded-full border ${
+              posSub === 'CONVERTED'
+                ? 'bg-teal-50 text-teal-800 border-teal-300'
+                : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+            }`}
+          >
+            Positive · {posSub === 'CONVERTED' ? 'Converted' : 'Interested'}
+          </span>
+        );
       case 'PENDING':
         return <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-amber-50 text-amber-700 border border-amber-200">Pending</span>;
       case 'NEGATIVE':
@@ -144,7 +157,7 @@ export default function LeadDrawer({ leadId, tenantId, isSuperAdmin = false, onC
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Lead Details & History</span>
-                {lead && getStatusBadge(lead.feedback_status)}
+                {lead && getStatusBadge(lead.feedback_status, lead.positive_substatus)}
               </div>
               <h2 className="text-xl font-bold text-slate-900 mt-1" dir="auto">
                 {loading ? 'Loading...' : lead?.parent_name || 'Lead Details'}
@@ -384,6 +397,22 @@ export default function LeadDrawer({ leadId, tenantId, isSuperAdmin = false, onC
                         </select>
                       </div>
                     </div>
+
+                    {feedbackStatus === 'POSITIVE' && (
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Positive Lead Category
+                        </label>
+                        <select
+                          value={positiveSubstatus}
+                          onChange={(e) => setPositiveSubstatus(e.target.value as 'INTERESTED' | 'CONVERTED')}
+                          className="w-full text-xs rounded-lg border border-emerald-300 py-1.5 px-2.5 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                        >
+                          <option value="INTERESTED">Interested People (Shown interest in admission)</option>
+                          <option value="CONVERTED">Converted People (Completed admission process)</option>
+                        </select>
+                      </div>
+                    )}
 
                     {feedbackStatus === 'PENDING' && (
                       <div>

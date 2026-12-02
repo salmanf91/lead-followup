@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import {
   Building2,
   Users,
@@ -23,8 +23,13 @@ import {
   Archive,
   RotateCcw,
   Trash2,
+  Copy,
+  Check,
+  ExternalLink,
+  Link2,
+  Calendar,
 } from 'lucide-react';
-import { getTenants, triggerTenantSync, updateTenant, deleteTenant } from '../../lib/api';
+import { getTenants, triggerTenantSync, updateTenant, deleteTenant, getSuperAdminDailyLeads } from '../../lib/api';
 import { TenantRecord, AuthUser } from '../../types';
 import CreateTenantModal from './CreateTenantModal';
 import EditTenantModal from './EditTenantModal';
@@ -60,6 +65,52 @@ export default function SuperAdminDashboard({
   const [syncingId, setSyncingId] = useState<string | null>(null);
   const [archivingId, setArchivingId] = useState<string | null>(null);
   const [bannerNotice, setBannerNotice] = useState<string | null>(null);
+  const [copiedPortalId, setCopiedPortalId] = useState<string | null>(null);
+  const [originUrl, setOriginUrl] = useState<string>('');
+
+  // Admin Daily Leads Intake Analytics
+  const [dailyAnalyticsTenantId, setDailyAnalyticsTenantId] = useState<string>('ALL');
+  const [dailyAnalyticsDays, setDailyAnalyticsDays] = useState<number>(31);
+  const [dailyAnalyticsLoading, setDailyAnalyticsLoading] = useState<boolean>(true);
+  const [dailyAnalytics, setDailyAnalytics] = useState<{
+    totalLeads: number;
+    datedLeadsCount: number;
+    unclearDateCount: number;
+    series: Array<{ date: string; count: number }>;
+  } | null>(null);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      setOriginUrl(window.location.origin);
+    }
+  }, []);
+
+  const getPortalUrl = (slug: string) =>
+    originUrl ? `${originUrl}/?tenant=${encodeURIComponent(slug)}` : `/?tenant=${encodeURIComponent(slug)}`;
+
+  const handleCopyPortalUrl = async (tenant: TenantRecord) => {
+    const url = `${window.location.origin}/?tenant=${encodeURIComponent(tenant.slug)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedPortalId(tenant.id);
+      setTimeout(() => setCopiedPortalId((prev) => (prev === tenant.id ? null : prev)), 2000);
+    } catch {
+      // Fallback prompt if clipboard API is unavailable
+      window.prompt('Copy Client Portal URL:', url);
+    }
+  };
+
+  const fetchDailyAnalytics = useCallback(async (tenantId = dailyAnalyticsTenantId, days = dailyAnalyticsDays) => {
+    setDailyAnalyticsLoading(true);
+    try {
+      const res = await getSuperAdminDailyLeads({ tenantId, days });
+      setDailyAnalytics(res);
+    } catch (err) {
+      console.error('Failed to fetch super admin daily leads analytics:', err);
+    } finally {
+      setDailyAnalyticsLoading(false);
+    }
+  }, [dailyAnalyticsTenantId, dailyAnalyticsDays]);
 
   const fetchTenants = async () => {
     setLoading(true);
@@ -78,12 +129,17 @@ export default function SuperAdminDashboard({
     fetchTenants();
   }, []);
 
+  useEffect(() => {
+    fetchDailyAnalytics(dailyAnalyticsTenantId, dailyAnalyticsDays);
+  }, [fetchDailyAnalytics, dailyAnalyticsTenantId, dailyAnalyticsDays]);
+
   const handleSyncNow = async (tenantId: string) => {
     setSyncingId(tenantId);
     try {
       const res = await triggerTenantSync(tenantId);
       setBannerNotice(res.message || 'Google Sheet synchronization initiated successfully.');
       fetchTenants();
+      fetchDailyAnalytics();
     } catch (err: any) {
       alert(`Sync failed: ${err.message}`);
     } finally {
@@ -122,6 +178,7 @@ export default function SuperAdminDashboard({
       setTenants(tenants.filter((t) => t.id !== deletingTenant.id));
       setBannerNotice(`Client "${deletingTenant.name}" and all associated data deleted permanently.`);
       setDeletingTenant(null);
+      fetchDailyAnalytics();
     } catch (err: any) {
       alert(`Delete failed: ${err.message}`);
     } finally {
@@ -175,7 +232,10 @@ export default function SuperAdminDashboard({
 
         <div className="flex items-center gap-2.5">
           <button
-            onClick={fetchTenants}
+            onClick={() => {
+              fetchTenants();
+              fetchDailyAnalytics();
+            }}
             className="p-2 text-slate-500 hover:text-[#10457C] bg-white hover:bg-[#F0F5FA] border border-slate-200/80 rounded-xl transition shadow-2xs"
             title="Refresh directory"
           >
@@ -267,7 +327,31 @@ export default function SuperAdminDashboard({
         </div>
 
         {/* 3. Metric KPI Cards */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+          {/* Card 0: Platform Total Leads */}
+          <div className="bespoke-card rounded-2xl overflow-hidden transition-all duration-200 col-span-2 lg:col-span-1">
+            <div className="h-1 bg-gradient-to-r from-blue-600 to-indigo-600" />
+            <div className="p-5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-blue-700">
+                  Total Leads
+                </span>
+                <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 border border-blue-200/70 flex items-center justify-center">
+                  <TrendingUp className="w-4 h-4" />
+                </div>
+              </div>
+              <p className="text-3xl font-extrabold text-blue-700 mt-2.5 tabular-nums tracking-tight">
+                {totalLeadsAcrossSchools.toLocaleString()}
+              </p>
+              <div className="flex items-center justify-between mt-2">
+                <span className="text-[11px] text-slate-500">All client leads</span>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 tabular-nums">
+                  {totalSchools} {totalSchools === 1 ? 'client' : 'clients'}
+                </span>
+              </div>
+            </div>
+          </div>
+
           {/* Card 1: Total Clients */}
           <div className="bespoke-card rounded-2xl overflow-hidden transition-all duration-200">
             <div className="h-1 bg-gradient-to-r from-[#10457C] to-sky-500" />
@@ -357,6 +441,128 @@ export default function SuperAdminDashboard({
           </div>
         </div>
 
+        {/* 3b. Daily New Leads Analytics Card ("New leads per day" matching Client Management reference) */}
+        {(() => {
+          const series = dailyAnalytics?.series || [];
+          const maxCount = Math.max(...series.map((d) => d.count), 1);
+          const totalInScope = dailyAnalytics?.totalLeads ?? totalLeadsAcrossSchools;
+          const unclearCount = dailyAnalytics?.unclearDateCount ?? 0;
+
+          const formatShortDay = (iso: string) => {
+            const d = new Date(`${iso}T00:00:00Z`);
+            if (isNaN(d.getTime())) return iso;
+            return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+          };
+
+          return (
+            <div className="bespoke-card rounded-2xl p-5 sm:p-6 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2.5">
+                    <h3 className="text-sm sm:text-base font-extrabold text-slate-900 flex items-center gap-2">
+                      <Calendar className="w-4 h-4 text-[#2563EB]" />
+                      <span>New leads per day</span>
+                    </h3>
+                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-[#2563EB] border border-blue-200/70 tabular-nums">
+                      {totalInScope.toLocaleString()} total leads
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-1">
+                    By the Date column. {unclearCount} {unclearCount === 1 ? 'lead' : 'leads'} with no or unclear date{' '}
+                    {unclearCount === 1 ? 'is' : 'are'} left out of this chart only. Days with no new lead show as empty.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={dailyAnalyticsTenantId}
+                    onChange={(e) => setDailyAnalyticsTenantId(e.target.value)}
+                    className="text-xs font-semibold rounded-xl border border-slate-200 bg-slate-50/90 hover:bg-white py-1.5 px-3 text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20"
+                    title="Filter intake chart by client"
+                  >
+                    <option value="ALL">All Clients ({totalLeadsAcrossSchools.toLocaleString()} leads)</option>
+                    {tenants
+                      .filter((t) => t.status !== 'ARCHIVED')
+                      .map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name} ({(t.lead_count || 0).toLocaleString()})
+                        </option>
+                      ))}
+                  </select>
+
+                  <div className="inline-flex items-center bg-slate-100 p-0.5 rounded-xl border border-slate-200/70 text-[11px] font-semibold">
+                    {[14, 31, 60].map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() => setDailyAnalyticsDays(d)}
+                        className={`px-2.5 py-1 rounded-lg transition ${
+                          dailyAnalyticsDays === d
+                            ? 'bg-white text-[#10457C] shadow-2xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {d}d
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5 shadow-2xs">
+                {dailyAnalyticsLoading ? (
+                  <div className="h-44 flex items-center justify-center text-xs text-slate-400">
+                    Loading daily lead counts...
+                  </div>
+                ) : series.length === 0 ? (
+                  <div className="h-44 flex items-center justify-center text-xs text-slate-400">
+                    No dated leads available for this selection yet. Total leads: {totalInScope.toLocaleString()}.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto pb-1">
+                    <div
+                      className="h-44 flex items-end gap-1.5 sm:gap-2 pt-6"
+                      style={{ minWidth: `${Math.max(580, series.length * 26)}px` }}
+                    >
+                      {series.map((bar, idx) => {
+                        const heightPct = bar.count > 0 ? Math.max(8, Math.round((bar.count / maxCount) * 100)) : 0;
+                        const showLabel =
+                          series.length <= 18 || idx % 2 === 0 || idx === series.length - 1;
+                        return (
+                          <div
+                            key={bar.date}
+                            className="flex-1 min-w-[20px] h-full flex flex-col justify-end items-center group"
+                            title={`${formatShortDay(bar.date)}: ${bar.count} lead${bar.count === 1 ? '' : 's'}`}
+                          >
+                            <div className="w-full flex-1 flex flex-col justify-end items-center">
+                              {bar.count > 0 && (
+                                <span className="text-[10px] font-bold text-slate-700 tabular-nums mb-1 leading-none">
+                                  {bar.count}
+                                </span>
+                              )}
+                              {bar.count > 0 && (
+                                <div
+                                  style={{ height: `${heightPct}%` }}
+                                  className="w-full max-w-[22px] bg-[#2563EB] group-hover:bg-[#1D4ED8] rounded-t-md transition-all duration-200"
+                                />
+                              )}
+                            </div>
+                            <div className="w-full border-t border-slate-100 mt-1.5 pt-1 text-center">
+                              <span className="text-[9px] font-medium text-slate-400 whitespace-nowrap block h-3">
+                                {showLabel ? formatShortDay(bar.date) : ''}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })()}
+
         {/* 4. Filter & Search Bar */}
         <div className="bespoke-card rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-3 flex-1 min-w-[280px]">
@@ -386,19 +592,18 @@ export default function SuperAdminDashboard({
                 <button
                   key={s}
                   onClick={() => setStatusFilter(s)}
-                  className={`px-3.5 py-1.5 rounded-lg font-semibold transition-all ${
-                    statusFilter === s
-                      ? 'bg-white text-[#10457C] shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
+                  className={`px-3.5 py-1.5 rounded-lg font-semibold transition-all ${statusFilter === s
+                    ? 'bg-white text-[#10457C] shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                    }`}
                 >
                   {s === 'ALL'
                     ? 'All Clients'
                     : s === 'ACTIVE'
-                    ? 'Active'
-                    : s === 'SUSPENDED'
-                    ? 'Suspended'
-                    : `Archived (${archivedCount})`}
+                      ? 'Active'
+                      : s === 'SUSPENDED'
+                        ? 'Suspended'
+                        : `Archived (${archivedCount})`}
                 </button>
               ))}
             </div>
@@ -501,22 +706,20 @@ export default function SuperAdminDashboard({
 
                       {/* Status Badge */}
                       <span
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold shrink-0 ${
-                          t.status === 'ACTIVE'
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/80'
-                            : t.status === 'ARCHIVED'
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold shrink-0 ${t.status === 'ACTIVE'
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/80'
+                          : t.status === 'ARCHIVED'
                             ? 'bg-slate-100 text-slate-600 border border-slate-200'
                             : 'bg-amber-50 text-amber-700 border border-amber-200/80'
-                        }`}
+                          }`}
                       >
                         <span
-                          className={`w-1.5 h-1.5 rounded-full ${
-                            t.status === 'ACTIVE'
-                              ? 'bg-emerald-500 animate-pulse'
-                              : t.status === 'ARCHIVED'
+                          className={`w-1.5 h-1.5 rounded-full ${t.status === 'ACTIVE'
+                            ? 'bg-emerald-500 animate-pulse'
+                            : t.status === 'ARCHIVED'
                               ? 'bg-slate-400'
                               : 'bg-amber-500'
-                          }`}
+                            }`}
                         />
                         {t.status}
                       </span>
@@ -549,6 +752,57 @@ export default function SuperAdminDashboard({
                         </span>
                       </div>
                     </div>
+
+                    {/* Shareable Client Portal Link */}
+                    {(() => {
+                      const portalUrl = getPortalUrl(t.slug);
+                      const isCopied = copiedPortalId === t.id;
+                      return (
+                        <div className="bg-[#F0F5FA]/70 border border-[#10457C]/15 rounded-xl px-3 py-2 flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <Link2 className="w-3.5 h-3.5 text-[#10457C] shrink-0" />
+                            <div className="min-w-0">
+                              <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400 block leading-none">
+                                Client Portal Link
+                              </span>
+                              <a
+                                href={portalUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-[11px] font-mono text-[#10457C] hover:underline truncate block mt-0.5"
+                                title={`Open ${portalUrl}`}
+                              >
+                                {portalUrl}
+                              </a>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleCopyPortalUrl(t)}
+                              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold border transition ${
+                                isCopied
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                  : 'bg-white text-slate-600 hover:text-[#10457C] border-slate-200/80'
+                              }`}
+                              title="Copy client portal link to share"
+                            >
+                              {isCopied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                              <span>{isCopied ? 'Copied' : 'Copy'}</span>
+                            </button>
+                            <a
+                              href={portalUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="p-1 rounded-lg bg-white text-slate-500 hover:text-[#10457C] border border-slate-200/80 transition"
+                              title="Open client portal in new tab"
+                            >
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          </div>
+                        </div>
+                      );
+                    })()}
 
                     {/* Integration & Health Details */}
                     <div className="space-y-2.5 pt-1 text-xs">

@@ -63,12 +63,14 @@ type PriorityCounterFilter =
   | 'FOLLOWED'
   | 'REMAINING'
   | 'POSITIVE'
+  | 'POSITIVE_INTERESTED'
+  | 'POSITIVE_CONVERTED'
   | 'PENDING'
   | 'NEGATIVE';
 
 const PRIORITY_FILTER_META: Record<
   PriorityCounterFilter,
-  { label: string; description: string; badgeClass: string; statusParam?: string }
+  { label: string; description: string; badgeClass: string; statusParam?: string; positiveSubParam?: string }
 > = {
   PRIORITY: {
     label: 'Top Priority',
@@ -93,10 +95,24 @@ const PRIORITY_FILTER_META: Record<
     statusParam: 'REMAINING',
   },
   POSITIVE: {
-    label: 'Positive',
-    description: 'Leads marked with positive interest',
+    label: 'Positive Leads',
+    description: 'All positive leads (Interested People & Converted People)',
     badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
     statusParam: 'POSITIVE',
+  },
+  POSITIVE_INTERESTED: {
+    label: 'Interested People',
+    description: 'Leads who have shown interest in admission',
+    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    statusParam: 'POSITIVE',
+    positiveSubParam: 'INTERESTED',
+  },
+  POSITIVE_CONVERTED: {
+    label: 'Converted People',
+    description: 'Leads who have successfully completed the admission process',
+    badgeClass: 'bg-teal-50 text-teal-800 border-teal-200',
+    statusParam: 'POSITIVE',
+    positiveSubParam: 'CONVERTED',
   },
   PENDING: {
     label: 'Pending',
@@ -132,6 +148,7 @@ export default function SchoolDashboard({
   const [isCsvModalOpen, setIsCsvModalOpen] = useState<boolean>(false);
   const [isCounselorModalOpen, setIsCounselorModalOpen] = useState<boolean>(false);
   const [leadFilterStatus, setLeadFilterStatus] = useState<string>('ALL');
+  const [leadFilterPositiveSubstatus, setLeadFilterPositiveSubstatus] = useState<string>('ALL');
   const [refreshLeadsCounter, setRefreshLeadsCounter] = useState<number>(0);
   const [showInactiveCampaigns, setShowInactiveCampaigns] = useState<boolean>(false);
   const [togglingCampaignId, setTogglingCampaignId] = useState<string | null>(null);
@@ -162,8 +179,9 @@ export default function SchoolDashboard({
     }
   };
 
-  const handleFilterStatus = (status: string) => {
+  const handleFilterStatus = (status: string, positiveSub = 'ALL') => {
     setLeadFilterStatus(status);
+    setLeadFilterPositiveSubstatus(status === 'POSITIVE' ? positiveSub : 'ALL');
     const elem = document.getElementById('section-leadlist') || document.getElementById('lead-list');
     if (elem) {
       elem.scrollIntoView({ behavior: 'smooth' });
@@ -194,6 +212,7 @@ export default function SchoolDashboard({
     getLeads({
       campaignId: selectedCampaignId,
       status: meta.statusParam,
+      positiveSubstatus: meta.positiveSubParam,
       sortBy: 'last_updated_at',
       order: 'desc',
       page: 1,
@@ -267,6 +286,7 @@ export default function SchoolDashboard({
   const kpis = data?.kpiCards;
   const split = data?.feedbackSplit;
   const pending = data?.pendingBreakdown;
+  const positiveBreakdown = data?.positiveBreakdown;
   const funnel = data?.funnel;
   const campaigns = data?.campaigns || [];
   const priorityLeads = data?.priorityLeads || [];
@@ -693,7 +713,11 @@ export default function SchoolDashboard({
             type="button"
             onClick={() => handleSelectKpiFilter('POSITIVE')}
             className={`bespoke-card rounded-2xl overflow-hidden transition-all duration-200 text-start cursor-pointer hover:-translate-y-0.5 hover:shadow-md group ${
-              priorityCounterFilter === 'POSITIVE' ? 'ring-2 ring-emerald-500 shadow-md' : ''
+              priorityCounterFilter === 'POSITIVE' ||
+              priorityCounterFilter === 'POSITIVE_INTERESTED' ||
+              priorityCounterFilter === 'POSITIVE_CONVERTED'
+                ? 'ring-2 ring-emerald-500 shadow-md'
+                : ''
             }`}
             title="View positive leads in Priority Leads section"
           >
@@ -716,7 +740,7 @@ export default function SchoolDashboard({
                   />
                 </div>
                 <p className="text-[10px] text-emerald-600/90 font-semibold tabular-nums">
-                  {kpis?.positiveRatePercent || 0}% positive rate
+                  {positiveBreakdown?.interested.count ?? 0} interested · {positiveBreakdown?.converted.count ?? 0} converted
                 </p>
               </div>
             </div>
@@ -1051,14 +1075,67 @@ export default function SchoolDashboard({
             </div>
           </div>
 
-          {/* Pending Sub-Status Breakdown */}
-          <div className="lg:col-span-5 bg-white rounded-2xl p-6 border border-slate-200/80 shadow-xs space-y-4">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-              <Clock className="w-3.5 h-3.5 text-sky-600" />
-              <span>Pending Leads Reasons Breakdown</span>
-            </h3>
+          {/* Positive & Pending Breakdowns */}
+          <div className="lg:col-span-5 space-y-4">
+            {/* Positive Leads Two Categories Breakdown */}
+            <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Positive Leads Categories</span>
+                </h3>
+                <span className="text-[11px] font-bold text-emerald-700 tabular-nums">
+                  {kpis?.positiveCount || 0} total
+                </span>
+              </div>
 
-            <div className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => handleSelectKpiFilter('POSITIVE_INTERESTED')}
+                  className="text-start p-3 rounded-xl bg-emerald-50/70 hover:bg-emerald-100/80 border border-emerald-200/80 transition cursor-pointer group"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-emerald-900 group-hover:underline">
+                      Interested People
+                    </span>
+                    <span className="text-xs font-extrabold text-emerald-700 tabular-nums">
+                      {positiveBreakdown?.interested.count ?? 0} ({positiveBreakdown?.interested.percent ?? 0}%)
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-emerald-700/80 mt-1 leading-snug">
+                    Leads who have shown interest in admission
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleSelectKpiFilter('POSITIVE_CONVERTED')}
+                  className="text-start p-3 rounded-xl bg-teal-50/70 hover:bg-teal-100/80 border border-teal-200/80 transition cursor-pointer group"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-teal-900 group-hover:underline">
+                      Converted People
+                    </span>
+                    <span className="text-xs font-extrabold text-teal-700 tabular-nums">
+                      {positiveBreakdown?.converted.count ?? 0} ({positiveBreakdown?.converted.percent ?? 0}%)
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-teal-700/80 mt-1 leading-snug">
+                    Leads who have successfully completed the admission process
+                  </p>
+                </button>
+              </div>
+            </div>
+
+            {/* Pending Sub-Status Breakdown */}
+            <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-3">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5 text-sky-600" />
+                <span>Pending Leads Reasons Breakdown</span>
+              </h3>
+
+              <div className="space-y-2.5">
               <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200/60">
                 <span className="text-xs font-medium text-slate-700">Message sent, no reply</span>
                 <span className="text-xs font-bold text-slate-900">
@@ -1083,6 +1160,7 @@ export default function SchoolDashboard({
                   {pending?.other.count || 0} ({pending?.other.percent || 0}%)
                 </span>
               </div>
+            </div>
             </div>
           </div>
         </div>
@@ -1249,6 +1327,10 @@ export default function SchoolDashboard({
         {/* 8. Priority Leads to Close (WhatsApp Action Cards) */}
         {(() => {
           const activeMeta = PRIORITY_FILTER_META[priorityCounterFilter];
+          const isPositiveMode =
+            priorityCounterFilter === 'POSITIVE' ||
+            priorityCounterFilter === 'POSITIVE_INTERESTED' ||
+            priorityCounterFilter === 'POSITIVE_CONVERTED';
           const normalizedCards =
             priorityCounterFilter === 'PRIORITY'
               ? priorityLeads
@@ -1262,6 +1344,7 @@ export default function SchoolDashboard({
                     grade: l.grade,
                     feedbackStatus: l.feedback_status,
                     pendingSubstatus: l.pending_substatus,
+                    positiveSubstatus: l.positive_substatus,
                     campaignName: l.campaign_tab,
                     leadDate: l.lead_date,
                     lastUpdatedAt: l.last_updated_at,
@@ -1328,6 +1411,42 @@ export default function SchoolDashboard({
                 </div>
               </div>
 
+              {/* Sub-category toggle under Positive Leads */}
+              {isPositiveMode && (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {[
+                    {
+                      filter: 'POSITIVE' as PriorityCounterFilter,
+                      label: `All Positive (${kpis?.positiveCount ?? 0})`,
+                    },
+                    {
+                      filter: 'POSITIVE_INTERESTED' as PriorityCounterFilter,
+                      label: `Interested People (${positiveBreakdown?.interested.count ?? 0})`,
+                    },
+                    {
+                      filter: 'POSITIVE_CONVERTED' as PriorityCounterFilter,
+                      label: `Converted People (${positiveBreakdown?.converted.count ?? 0})`,
+                    },
+                  ].map((pill) => {
+                    const active = priorityCounterFilter === pill.filter;
+                    return (
+                      <button
+                        key={pill.filter}
+                        type="button"
+                        onClick={() => setPriorityCounterFilter(pill.filter)}
+                        className={`px-3 py-1 rounded-xl text-[11px] font-semibold transition cursor-pointer ${
+                          active
+                            ? 'bg-emerald-600 text-white shadow-xs'
+                            : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200/80'
+                        }`}
+                      >
+                        {pill.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
               {priorityLoading ? (
                 <div className="py-10 text-center text-slate-400 text-xs">
                   Loading {activeMeta.label.toLowerCase()} leads...
@@ -1346,9 +1465,17 @@ export default function SchoolDashboard({
                             {lead.parentName}
                           </h4>
                           <span
-                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${getPriorityBadgeStyle(lead.feedbackStatus)}`}
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
+                              lead.feedbackStatus === 'POSITIVE' && lead.positiveSubstatus === 'CONVERTED'
+                                ? 'bg-teal-100 text-teal-800'
+                                : getPriorityBadgeStyle(lead.feedbackStatus)
+                            }`}
                           >
-                            {lead.feedbackStatus.replace(/_/g, ' ')}
+                            {lead.feedbackStatus === 'POSITIVE'
+                              ? lead.positiveSubstatus === 'CONVERTED'
+                                ? 'CONVERTED'
+                                : 'INTERESTED'
+                              : lead.feedbackStatus.replace(/_/g, ' ')}
                           </span>
                         </div>
                         <p className="text-[11px] text-slate-400 mt-0.5">
@@ -1391,7 +1518,7 @@ export default function SchoolDashboard({
                 <div className="pt-2 flex justify-end">
                   <button
                     type="button"
-                    onClick={() => handleFilterStatus(activeMeta.statusParam || 'ALL')}
+                    onClick={() => handleFilterStatus(activeMeta.statusParam || 'ALL', activeMeta.positiveSubParam || 'ALL')}
                     className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-700 cursor-pointer"
                   >
                     <span>View all {totalCount} leads in Master Lead Directory</span>
@@ -1521,6 +1648,7 @@ export default function SchoolDashboard({
           <MasterLeadList
             selectedCampaignId={selectedCampaignId}
             selectedStatus={leadFilterStatus}
+            selectedPositiveSubstatus={leadFilterPositiveSubstatus}
             tenantId={effectiveTenantId}
             isSuperAdmin={isSuperAdmin}
             onSelectLead={(id) => setSelectedLeadId(id)}

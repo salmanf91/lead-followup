@@ -516,9 +516,9 @@ schoolAdminRouter.post('/leads/import-csv', async (req: Request, res: Response):
         `INSERT INTO leads (
            tenant_id, campaign_id, parent_name, phone_raw, phone_normalized,
            grade, custom_fields, feedback_status, pending_substatus, is_duplicate, lead_date,
-           status_updated_by_app
+           positive_substatus, status_updated_by_app
          )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, false)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, false)
          RETURNING id`,
         [
           targetTenantId,
@@ -532,6 +532,7 @@ schoolAdminRouter.post('/leads/import-csv', async (req: Request, res: Response):
           classified.pendingSubstatus,
           isDuplicate,
           leadDate,
+          classified.positiveSubstatus,
         ]
       );
 

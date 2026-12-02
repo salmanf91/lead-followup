@@ -466,7 +466,7 @@ export async function syncTenant(
         ];
 
         // Status classification
-        const { feedbackStatus, pendingSubstatus } = classifyLeadStatus(
+        const { feedbackStatus, pendingSubstatus, positiveSubstatus } = classifyLeadStatus(
           rawFeedback,
           notes.map((n) => n.noteText),
           tenant.keyword_rules
@@ -532,7 +532,7 @@ export async function syncTenant(
                SET parent_name = $1, phone_raw = $2, phone_normalized = $3, grade = $4,
                    feedback_status = $5, pending_substatus = $6, lead_date = COALESCE($7, lead_date),
                    first_contact_at = COALESCE(first_contact_at, $8), is_duplicate = $9,
-                   sheet_row_number = $10, custom_fields = $11, last_updated_at = NOW()
+                   sheet_row_number = $10, custom_fields = $11, positive_substatus = $13, last_updated_at = NOW()
                WHERE id = $12`,
               [
                 rawName || 'Lead',
@@ -547,6 +547,7 @@ export async function syncTenant(
                 sheetRowNumber,
                 customFieldsJson,
                 leadId,
+                positiveSubstatus,
               ]
             );
           }
@@ -557,8 +558,8 @@ export async function syncTenant(
                tenant_id, campaign_id, external_row_hash, sheet_row_number,
                parent_name, phone_raw, phone_normalized, grade,
                feedback_status, pending_substatus, is_duplicate,
-               lead_date, first_contact_at, custom_fields, last_updated_at
-             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NOW())
+               lead_date, first_contact_at, custom_fields, positive_substatus, last_updated_at
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW())
              RETURNING id`,
             [
               tenantId,
@@ -575,6 +576,7 @@ export async function syncTenant(
               leadDate,
               firstContactAt,
               customFieldsJson,
+              positiveSubstatus,
             ]
           );
           leadId = insertRes.rows[0].id;

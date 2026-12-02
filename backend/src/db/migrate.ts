@@ -11,8 +11,11 @@ export async function ensureRuntimeSchema() {
   try {
     // Enum alteration must run outside an explicit transaction block in PostgreSQL
     await client.query(`ALTER TYPE tenant_status ADD VALUE IF NOT EXISTS 'ARCHIVED'`).catch(() => {});
+    await client.query(`DO $$ BEGIN CREATE TYPE positive_substatus AS ENUM ('INTERESTED', 'CONVERTED'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;`).catch(() => {});
     await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS password_encrypted TEXT`);
     await client.query(`ALTER TABLE leads ADD COLUMN IF NOT EXISTS custom_fields JSONB DEFAULT '{}'::jsonb`);
+    await client.query(`ALTER TABLE leads ADD COLUMN IF NOT EXISTS positive_substatus positive_substatus`);
+    await client.query(`UPDATE leads SET positive_substatus = 'INTERESTED' WHERE feedback_status = 'POSITIVE' AND positive_substatus IS NULL`).catch(() => {});
   } catch (error) {
     console.warn('[Migration] Non-fatal runtime schema check warning:', error);
   } finally {

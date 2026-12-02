@@ -414,6 +414,42 @@ describe('Milestone 2 — Super Admin Console APIs & RBAC User Provisioning', ()
       expect(res.body.success).toBe(true);
       expect(res.body.lastSyncedAt).toBeDefined();
     });
+
+    it('returns dense daily lead intake analytics with unclear date count', async () => {
+      const token = getSuperAdminToken();
+
+      vi.mocked(db.query)
+        .mockResolvedValueOnce({
+          rows: [
+            {
+              total_leads: 5,
+              dated_leads: 4,
+              unclear_date_count: 1,
+              min_date: '2026-11-29',
+              max_date: '2026-12-01',
+            },
+          ],
+        } as any)
+        .mockResolvedValueOnce({
+          rows: [
+            { day: '2026-11-29', count: 2 },
+            { day: '2026-12-01', count: 2 },
+          ],
+        } as any);
+
+      const res = await request(app)
+        .get('/api/super-admin/analytics/daily-leads?tenantId=ALL&days=31')
+        .set('Cookie', [`${config.cookie.name}=${token}`]);
+
+      expect(res.status).toBe(200);
+      expect(res.body.totalLeads).toBe(5);
+      expect(res.body.unclearDateCount).toBe(1);
+      expect(res.body.series).toEqual([
+        { date: '2026-11-29', count: 2 },
+        { date: '2026-11-30', count: 0 },
+        { date: '2026-12-01', count: 2 },
+      ]);
+    });
   });
 });
 

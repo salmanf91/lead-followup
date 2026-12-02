@@ -31,6 +31,10 @@ export interface DashboardOverview {
     answeredNoDecision: { count: number; percent: number };
     other: { count: number; percent: number };
   };
+  positiveBreakdown: {
+    interested: { count: number; percent: number };
+    converted: { count: number; percent: number };
+  };
   funnel: {
     stage1: { completed: number; openWaiting: number };
     stage2: { completed: number; openWaiting: number };
@@ -58,6 +62,7 @@ export interface DashboardOverview {
     grade: string | null;
     feedbackStatus: string;
     pendingSubstatus: string | null;
+    positiveSubstatus: string | null;
     campaignName: string;
     leadDate: string | null;
     lastUpdatedAt: string;
@@ -134,6 +139,8 @@ export async function getDashboardOverview(
        COUNT(*) FILTER (WHERE pending_substatus = 'CALLED_NO_ANSWER')::int AS pending_called_no_answer,
        COUNT(*) FILTER (WHERE pending_substatus = 'ANSWERED_NO_DECISION')::int AS pending_answered_no_decision,
        COUNT(*) FILTER (WHERE pending_substatus = 'OTHER')::int AS pending_other,
+       COUNT(*) FILTER (WHERE feedback_status = 'POSITIVE' AND COALESCE(positive_substatus::text, 'INTERESTED') = 'INTERESTED')::int AS positive_interested,
+       COUNT(*) FILTER (WHERE feedback_status = 'POSITIVE' AND positive_substatus = 'CONVERTED')::int AS positive_converted,
        COUNT(*) FILTER (WHERE lead_date >= (CURRENT_DATE - INTERVAL '7 days'))::int AS new_leads_last_7_days,
        COUNT(*) FILTER (WHERE feedback_status IN ('POSITIVE', 'PENDING') AND last_updated_at < NOW() - INTERVAL '3 days')::int AS going_cold_alert,
        ROUND(AVG(EXTRACT(EPOCH FROM (first_contact_at - lead_date::timestamp)) / 86400)::numeric, 1)::float AS avg_days_to_contact
@@ -174,6 +181,10 @@ export async function getDashboardOverview(
   const calcPercent = (count: number) => (totalLeads > 0 ? Math.round((count / totalLeads) * 100) : 0);
   const calcPendingPercent = (count: number) =>
     pendingCount > 0 ? Math.round((count / pendingCount) * 100) : 0;
+  const positiveInterestedCount = Number(row.positive_interested || 0);
+  const positiveConvertedCount = Number(row.positive_converted || 0);
+  const calcPositivePercent = (count: number) =>
+    positiveCount > 0 ? Math.round((count / positiveCount) * 100) : 0;
 
   // 3. Follow-up Stage Funnel (Stages 1, 2, 3)
   const funnelRes = await query(
@@ -261,6 +272,7 @@ export async function getDashboardOverview(
        l.grade,
        l.feedback_status,
        l.pending_substatus,
+       l.positive_substatus,
        c.tab_name AS campaign_name,
        l.lead_date::text,
        l.last_updated_at::text,
@@ -288,6 +300,7 @@ export async function getDashboardOverview(
     grade: p.grade,
     feedbackStatus: p.feedback_status,
     pendingSubstatus: p.pending_substatus,
+    positiveSubstatus: p.positive_substatus || (p.feedback_status === 'POSITIVE' ? 'INTERESTED' : null),
     campaignName: p.campaign_name,
     leadDate: p.lead_date,
     lastUpdatedAt: p.last_updated_at,
@@ -372,6 +385,16 @@ export async function getDashboardOverview(
       other: {
         count: Number(row.pending_other || 0),
         percent: calcPendingPercent(Number(row.pending_other || 0)),
+      },
+    },
+    positiveBreakdown: {
+      interested: {
+        count: positiveInterestedCount,
+        percent: calcPositivePercent(positiveInterestedCount),
+      },
+      converted: {
+        count: positiveConvertedCount,
+        percent: calcPositivePercent(positiveConvertedCount),
       },
     },
     funnel: {
