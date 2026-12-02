@@ -71,8 +71,8 @@ export default function CreateTenantModal({ isOpen, onClose, onCreated }: Props)
 
   const handleNameChange = (val: string) => {
     setName(val);
-    if (!dashboardTitle || dashboardTitle === `${name} Admissions & Campaign Follow-Up`) {
-      setDashboardTitle(`${val} Admissions & Campaign Follow-Up`);
+    if (!dashboardTitle || dashboardTitle === `${name} Lead Follow-Up Portal` || dashboardTitle === `${name} Admissions & Campaign Follow-Up`) {
+      setDashboardTitle(val ? `${val} Lead Follow-Up Portal` : '');
     }
     if (!slug) {
       setSlug(
@@ -135,7 +135,7 @@ export default function CreateTenantModal({ isOpen, onClose, onCreated }: Props)
               <Building2 className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-slate-900">Provision New School Tenant</h2>
+              <h2 className="text-base font-bold text-slate-900">Provision New Client Portal</h2>
               <p className="text-xs text-slate-500">Configure white-label portal, data pipeline & admin credentials</p>
             </div>
           </div>
@@ -155,24 +155,24 @@ export default function CreateTenantModal({ isOpen, onClose, onCreated }: Props)
             </div>
           )}
 
-          {/* Section 1: Core Institution Details */}
+          {/* Section 1: Core Client Details */}
           <div className="space-y-4">
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
               <Building2 className="w-3.5 h-3.5 text-indigo-600" />
-              <span>Institution Identity & Subdomain</span>
+              <span>Client Identity & Subdomain</span>
             </h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  School Name <span className="text-red-500">*</span>
+                  Client Name <span className="text-red-500">*</span>
                 </label>
                 <input
                   type="text"
                   required
                   value={name}
                   onChange={(e) => handleNameChange(e.target.value)}
-                  placeholder="e.g. Academy / Enterprise"
+                  placeholder="e.g. Client Organization"
                   className="w-full px-3.5 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 focus:outline-none transition"
                 />
               </div>
@@ -222,7 +222,7 @@ export default function CreateTenantModal({ isOpen, onClose, onCreated }: Props)
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  School Logo URL (Optional)
+                  Client Logo URL (Optional)
                 </label>
                 <input
                   type="url"
@@ -258,11 +258,10 @@ export default function CreateTenantModal({ isOpen, onClose, onCreated }: Props)
                     key={hex}
                     type="button"
                     onClick={() => setPrimaryColor(hex)}
-                    className={`w-7 h-7 rounded-xl border-2 transition-all ${
-                      primaryColor.toUpperCase() === hex.toUpperCase()
-                        ? 'border-indigo-600 scale-110 shadow-sm'
-                        : 'border-transparent hover:scale-105'
-                    }`}
+                    className={`w-7 h-7 rounded-xl border-2 transition-all ${primaryColor.toUpperCase() === hex.toUpperCase()
+                      ? 'border-indigo-600 scale-110 shadow-sm'
+                      : 'border-transparent hover:scale-105'
+                      }`}
                     style={{ backgroundColor: hex }}
                   />
                 ))}
@@ -382,12 +381,12 @@ export default function CreateTenantModal({ isOpen, onClose, onCreated }: Props)
             </div>
           </div>
 
-          {/* Section 5: Initial School Admin User */}
+          {/* Section 5: Initial Client Admin User */}
           <div className="space-y-4 pt-4 border-t border-slate-100">
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
                 <UserPlus className="w-3.5 h-3.5 text-indigo-600" />
-                <span>Initial School Administrator Account</span>
+                <span>Initial Client Administrator Account</span>
               </h3>
               <label className="flex items-center gap-1.5 cursor-pointer text-xs font-medium text-indigo-600">
                 <input
@@ -465,7 +464,7 @@ export default function CreateTenantModal({ isOpen, onClose, onCreated }: Props)
               disabled={loading}
               className="px-5 py-2.5 text-xs sm:text-sm font-semibold text-white bg-gradient-to-r from-[#10457C] to-[#185EA5] hover:from-[#0A2B4E] hover:to-[#10457C] rounded-xl shadow-md shadow-[#10457C]/20 transition disabled:opacity-50"
             >
-              {loading ? 'Provisioning School...' : 'Provision School Portal'}
+              {loading ? 'Provisioning Client...' : 'Provision Client Portal'}
             </button>
           </div>
         </form>

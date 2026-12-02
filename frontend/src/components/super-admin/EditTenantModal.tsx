@@ -88,7 +88,7 @@ export default function EditTenantModal({ tenant, isOpen, onClose, onUpdated }: 
       onUpdated(updated);
       onClose();
     } catch (err: any) {
-      setError(err.message || 'Failed to update school tenant');
+      setError(err.message || 'Failed to update client');
     } finally {
       setLoading(false);
     }
@@ -104,7 +104,7 @@ export default function EditTenantModal({ tenant, isOpen, onClose, onUpdated }: 
               <SlidersHorizontal className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-slate-900">Edit School: {tenant.name}</h2>
+              <h2 className="text-base font-bold text-slate-900">Edit Client: {tenant.name}</h2>
               <p className="text-xs text-slate-500 font-mono">
                 Subdomain slug: <span className="text-indigo-600 font-semibold">{tenant.slug}</span>
               </p>
@@ -135,7 +135,7 @@ export default function EditTenantModal({ tenant, isOpen, onClose, onUpdated }: 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  School Name <span className="text-red-500">*</span>
+                  Client Name <span className="text-red-500">*</span>
                 </label>
                 <input
                   type="text"
@@ -189,7 +189,7 @@ export default function EditTenantModal({ tenant, isOpen, onClose, onUpdated }: 
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Logo URL</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Client Logo URL</label>
                 <input
                   type="url"
                   value={logoUrl}
