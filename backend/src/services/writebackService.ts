@@ -51,16 +51,16 @@ export async function writeBackNoteToSheet(params: IWriteBackParams): Promise<bo
     // Get row 1 headers first, falling back to A2:Z5 if headers were shifted below pre-header rows
     let headerRows = await defaultSheetsService.getSheetRange?.(google_sheet_id, `'${tab_name}'!A1:Z1`) || [];
     let headers = headerRows[0] || [];
-    if (!headers.some((cell) => /fol{1,2}ow/i.test(cell))) {
+    if (!headers.some((cell) => /fol{1,2}o?w[-_\s]*u?p+/i.test(cell))) {
       const extraRows = await defaultSheetsService.getSheetRange?.(google_sheet_id, `'${tab_name}'!A2:Z5`) || [];
-      const found = extraRows.find((r) => r.some((cell) => /fol{1,2}ow[-_\s]*up/i.test(cell)));
+      const found = extraRows.find((r) => r.some((cell) => /fol{1,2}o?w[-_\s]*u?p+/i.test(cell)));
       if (found) headers = found;
     }
     if (!headers || !headers.length) return false;
 
     // Find column matching stage, e.g. "Followup - 1", "FOLLOW UP - 1", "FOLOW UP - 2"
     let colIndex = -1;
-    const stagePattern = new RegExp(`fol{1,2}ow[-_\\s]*up[-_\\s]*${stage}`, 'i');
+    const stagePattern = new RegExp(`fol{1,2}o?w[-_\\s]*u?p+[-_\\s]*${stage}`, 'i');
     for (let i = 0; i < headers.length; i++) {
       if (stagePattern.test(headers[i])) {
         colIndex = i;
@@ -68,11 +68,11 @@ export async function writeBackNoteToSheet(params: IWriteBackParams): Promise<bo
       }
     }
 
-    // Fallback: search for any column with "follow" / "folow" in order of stage
+    // Fallback: search for any column with "follow" / "folow" / "follwup" in order of stage
     if (colIndex === -1) {
       const followupHeaders = headers
         .map((h, idx) => ({ h, idx }))
-        .filter((item) => /fol{1,2}ow/i.test(item.h));
+        .filter((item) => /fol{1,2}o?w[-_\s]*u?p+/i.test(item.h));
       if (followupHeaders[stage - 1]) {
         colIndex = followupHeaders[stage - 1].idx;
       }

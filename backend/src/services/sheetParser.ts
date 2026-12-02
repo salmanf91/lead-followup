@@ -57,6 +57,10 @@ export const DEFAULT_KEYWORD_RULES: Required<KeywordRules> = {
     "didn't answer",
     'not answering',
     'incoming not available',
+    'voice mail',
+    'voicemail',
+    'out of station',
+    'not reachable',
     'busy',
     'phone closed',
     'not connecting',
@@ -224,7 +228,10 @@ export function classifyLeadStatus(
   const NEUTRAL_FEEDBACK_TOKENS = new Set(['created', 'new', 'open', 'na', 'n/a', 'none', '-', '--']);
   const effectiveFeedback = NEUTRAL_FEEDBACK_TOKENS.has(rawFbClean.toLowerCase()) ? '' : rawFbClean;
 
-  const combinedContent = [effectiveFeedback, ...allNotesText].join(' ').toLowerCase();
+  const combinedContent = [effectiveFeedback, ...allNotesText]
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
 
   // If no meaningful feedback and zero notes -> NOT_CONTACTED
   if (!combinedContent.trim()) {

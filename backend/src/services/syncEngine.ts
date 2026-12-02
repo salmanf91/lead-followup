@@ -46,6 +46,7 @@ const HEADER_SCORE_TOKENS = [
   'follow up',
   'followup',
   'folow up',
+  'follwup',
   'email',
   'city',
   'date',
@@ -166,9 +167,29 @@ function mapHeaders(rawHeaders: string[]) {
     feedbackIdx = headers.findIndex((h) => h.includes('feedback') || h.includes('remark') || h.includes('status'));
   }
 
-  const followup1Idx = headers.findIndex((h) => /fol{1,2}ow[\s_-]*up[\s_-]*-?[\s_-]*1|followup\s*-?\s*1|متابعة\s*1/i.test(h));
-  const followup2Idx = headers.findIndex((h) => /fol{1,2}ow[\s_-]*up[\s_-]*-?[\s_-]*2|followup\s*-?\s*2|interview|متابعة\s*2/i.test(h));
-  const followup3Idx = headers.findIndex((h) => /fol{1,2}ow[\s_-]*up[\s_-]*-?[\s_-]*3|followup\s*-?\s*3|متابعة\s*3/i.test(h));
+  let followup1Idx = headers.findIndex((h) => /fol{1,2}o?w[\s_-]*u?p+[\s_-]*-?[\s_-]*1\b|متابعة\s*1/i.test(h));
+  let followup2Idx = headers.findIndex((h) => /fol{1,2}o?w[\s_-]*u?p+[\s_-]*-?[\s_-]*2\b|interview|متابعة\s*2/i.test(h));
+  let followup3Idx = headers.findIndex((h) => /fol{1,2}o?w[\s_-]*u?p+[\s_-]*-?[\s_-]*3\b|متابعة\s*3/i.test(h));
+
+  // Fallback for unnumbered follow-up columns (e.g. "follwup ", "Follow up", "Follow-up Notes")
+  const unnumberedFollowups = headers
+    .map((h, idx) => ({ h, idx }))
+    .filter(
+      ({ h, idx }) =>
+        idx !== followup1Idx &&
+        idx !== followup2Idx &&
+        idx !== followup3Idx &&
+        idx !== feedbackIdx &&
+        !/status/i.test(h) &&
+        /\bfol{1,2}o?w[\s_-]*u?p+\b/i.test(h)
+    )
+    .map((item) => item.idx);
+
+  for (const idx of unnumberedFollowups) {
+    if (followup1Idx === -1) followup1Idx = idx;
+    else if (followup2Idx === -1) followup2Idx = idx;
+    else if (followup3Idx === -1) followup3Idx = idx;
+  }
 
   return {
     headers,
@@ -389,12 +410,21 @@ export async function syncTenant(
       // 3. Read tab rows
       const rows = await sheetReader.getSheetData(tenant.google_sheet_id, tabName);
       if (!rows || rows.length < 2) {
-        continue; // Empty tab or header only
+        // Tab is empty or header-only: prune any previously sheet-synced leads for this campaign
+        await query(
+          `DELETE FROM leads
+           WHERE tenant_id = $1
+             AND campaign_id = $2
+             AND external_row_hash IS NOT NULL`,
+          [tenantId, campaignId]
+        );
+        continue;
       }
 
       // Smart header detection (handles pre-header or title rows)
       const headerRowIndex = detectHeaderRowIndex(rows);
       const mapping = mapHeaders(rows[headerRowIndex]);
+      const activeRowHashes: string[] = [];
 
       // 4. Process every non-header row (including rows before a misplaced header)
       for (let r = 0; r < rows.length; r++) {
@@ -426,6 +456,7 @@ export async function syncTenant(
           .createHash('sha256')
           .update(`${tenantId}:${tabName}:${sheetRowNumber}`)
           .digest('hex');
+        activeRowHashes.push(rowFingerprint);
 
         // Parse individual notes from Followup 1/2/3
         const notes = [
@@ -549,6 +580,14 @@ export async function syncTenant(
           leadId = insertRes.rows[0].id;
         }
 
+        // If follow-up cells in sheet were cleared on a sheet-controlled lead, prune old GOOGLE_SHEET notes
+        if (existingRes.rows.length > 0 && !existingRes.rows[0].status_updated_by_app && notes.length === 0) {
+          await query(
+            `DELETE FROM follow_up_notes WHERE lead_id = $1 AND source = 'GOOGLE_SHEET'`,
+            [leadId]
+          );
+        }
+
         // Insert notes (avoid duplicate note inserts for the same lead and text)
         for (const note of notes) {
           const noteCheck = await query(
@@ -569,6 +608,27 @@ export async function syncTenant(
         }
 
         totalLeadsProcessed++;
+      }
+
+      // 4b. Remove stale sheet-synced rows in this campaign that were deleted from the Google Sheet
+      // Preserves CSV-imported / manual leads where external_row_hash IS NULL.
+      if (activeRowHashes.length > 0) {
+        await query(
+          `DELETE FROM leads
+           WHERE tenant_id = $1
+             AND campaign_id = $2
+             AND external_row_hash IS NOT NULL
+             AND NOT (external_row_hash = ANY($3::text[]))`,
+          [tenantId, campaignId, activeRowHashes]
+        );
+      } else {
+        await query(
+          `DELETE FROM leads
+           WHERE tenant_id = $1
+             AND campaign_id = $2
+             AND external_row_hash IS NOT NULL`,
+          [tenantId, campaignId]
+        );
       }
     }
 
