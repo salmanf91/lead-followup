@@ -66,6 +66,14 @@ leadRouter.get('/', async (req: Request, res: Response): Promise<void> => {
       const upperStatus = status.toUpperCase();
       if (upperStatus === 'OPEN') {
         conditions.push(`l.feedback_status NOT IN ('NEGATIVE', 'INVALID_DUPLICATE')`);
+      } else if (upperStatus === 'FOLLOWED') {
+        conditions.push(
+          `(l.feedback_status <> 'NOT_CONTACTED' OR EXISTS (SELECT 1 FROM follow_up_notes fn WHERE fn.lead_id = l.id AND fn.stage >= 1))`
+        );
+      } else if (upperStatus === 'REMAINING') {
+        conditions.push(
+          `(l.feedback_status = 'NOT_CONTACTED' AND NOT EXISTS (SELECT 1 FROM follow_up_notes fn WHERE fn.lead_id = l.id AND fn.stage >= 1))`
+        );
       } else if (VALID_FEEDBACK_STATUSES.includes(upperStatus)) {
         conditions.push(`l.feedback_status = $${valIdx}`);
         values.push(upperStatus);

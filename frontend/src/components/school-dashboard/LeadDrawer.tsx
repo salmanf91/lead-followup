@@ -7,11 +7,27 @@ import { getLeadDetails, addLeadNote } from '../../lib/api';
 interface LeadDrawerProps {
   leadId: string | null;
   tenantId?: string;
+  isSuperAdmin?: boolean;
   onClose: () => void;
   onLeadUpdated: () => void;
 }
 
-export default function LeadDrawer({ leadId, tenantId, onClose, onLeadUpdated }: LeadDrawerProps) {
+const INTERNAL_AD_META_KEYS = new Set([
+  'ad name',
+  'ad id',
+  'adset name',
+  'ad set name',
+  'adset id',
+  'ad set id',
+  'campaign name',
+  'campaign id',
+  'form name',
+  'form id',
+  'platform',
+  'inbox url',
+]);
+
+export default function LeadDrawer({ leadId, tenantId, isSuperAdmin = false, onClose, onLeadUpdated }: LeadDrawerProps) {
   const [lead, setLead] = useState<LeadRecord | null>(null);
   const [notes, setNotes] = useState<LeadNote[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -212,54 +228,65 @@ export default function LeadDrawer({ leadId, tenantId, onClose, onLeadUpdated }:
                 </div>
 
                 {/* Dynamic Campaign Questions & Sheet Custom Fields */}
-                {lead.custom_fields && Object.keys(lead.custom_fields).length > 0 && (
-                  <div className="bg-white border border-slate-200/90 rounded-xl p-4 space-y-3 shadow-2xs">
-                    <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                      <h3 className="text-xs font-bold uppercase tracking-wider text-[#10457C]">
-                        Campaign Questions & Sheet Fields
-                      </h3>
-                      <span className="text-[10px] font-semibold text-slate-400">
-                        {Object.keys(lead.custom_fields).length} fields
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                      {Object.entries(lead.custom_fields).map(([fieldKey, rawVal]) => {
-                        const val = String(rawVal || '').trim();
-                        if (!val) return null;
-                        const isUrl = /^https?:\/\//i.test(val);
-                        const isEmail = !isUrl && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val);
-                        return (
-                          <div key={fieldKey} className="bg-slate-50/80 border border-slate-200/60 rounded-lg p-2.5">
-                            <span className="text-[10px] font-semibold text-slate-500 block mb-0.5">
-                              {fieldKey}
-                            </span>
-                            {isUrl ? (
-                              <a
-                                href={val}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="text-[#10457C] font-medium hover:underline break-all"
-                              >
-                                Open Link ↗
-                              </a>
-                            ) : isEmail ? (
-                              <a
-                                href={`mailto:${val}`}
-                                className="text-[#10457C] font-medium hover:underline break-all"
-                              >
-                                {val}
-                              </a>
-                            ) : (
-                              <span className="font-semibold text-slate-800 break-words">
-                                {val.replace(/_/g, ' ')}
+                {(() => {
+                  const entries = Object.entries(lead.custom_fields || {}).filter(([fieldKey, rawVal]) => {
+                    const val = String(rawVal || '').trim();
+                    if (!val) return false;
+                    if (!isSuperAdmin) {
+                      const normKey = fieldKey.toLowerCase().replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
+                      if (INTERNAL_AD_META_KEYS.has(normKey)) return false;
+                    }
+                    return true;
+                  });
+                  if (entries.length === 0) return null;
+                  return (
+                    <div className="bg-white border border-slate-200/90 rounded-xl p-4 space-y-3 shadow-2xs">
+                      <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                        <h3 className="text-xs font-bold uppercase tracking-wider text-[#10457C]">
+                          Campaign Questions & Sheet Fields
+                        </h3>
+                        <span className="text-[10px] font-semibold text-slate-400">
+                          {entries.length} fields
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                        {entries.map(([fieldKey, rawVal]) => {
+                          const val = String(rawVal || '').trim();
+                          const isUrl = /^https?:\/\//i.test(val);
+                          const isEmail = !isUrl && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val);
+                          return (
+                            <div key={fieldKey} className="bg-slate-50/80 border border-slate-200/60 rounded-lg p-2.5">
+                              <span className="text-[10px] font-semibold text-slate-500 block mb-0.5">
+                                {fieldKey}
                               </span>
-                            )}
-                          </div>
-                        );
-                      })}
+                              {isUrl ? (
+                                <a
+                                  href={val}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-[#10457C] font-medium hover:underline break-all"
+                                >
+                                  Open Link ↗
+                                </a>
+                              ) : isEmail ? (
+                                <a
+                                  href={`mailto:${val}`}
+                                  className="text-[#10457C] font-medium hover:underline break-all"
+                                >
+                                  {val}
+                                </a>
+                              ) : (
+                                <span className="font-semibold text-slate-800 break-words">
+                                  {val.replace(/_/g, ' ')}
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
-                  </div>
-                )}
+                  );
+                })()}
 
                 {/* Follow-up Notes Timeline */}
                 <div>

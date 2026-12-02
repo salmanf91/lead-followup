@@ -8,6 +8,7 @@ interface MasterLeadListProps {
   selectedCampaignId?: string;
   selectedStatus?: string;
   tenantId?: string;
+  isSuperAdmin?: boolean;
   onSelectLead: (leadId: string) => void;
   onOpenCsvImport?: () => void;
   refreshTrigger?: number;
@@ -64,6 +65,7 @@ export default function MasterLeadList({
   selectedCampaignId,
   selectedStatus: initialStatus = 'ALL',
   tenantId,
+  isSuperAdmin = false,
   onSelectLead,
   onOpenCsvImport,
   refreshTrigger = 0,
@@ -156,8 +158,11 @@ export default function MasterLeadList({
       if (!cf || typeof cf !== 'object') continue;
       for (const [k, v] of Object.entries(cf)) {
         if (!v || !String(v).trim()) continue;
-        const lower = k.toLowerCase().trim();
+        const lower = k.toLowerCase().replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
         if (HIDDEN_TABLE_CUSTOM_KEYS.has(lower)) continue;
+        if (!isSuperAdmin && (lower === 'platform' || lower === 'ad id' || lower === 'adset id' || lower === 'ad set id' || lower === 'campaign id' || lower === 'form id')) {
+          continue;
+        }
         // Skip repeating primary grade column if it matches lead.grade verbatim
         if (lead.grade && String(v).trim() === lead.grade.trim() && /grade|class|applying_for|enquiring/i.test(lower)) {
           continue;
@@ -169,7 +174,7 @@ export default function MasterLeadList({
       .sort((a, b) => b[1] - a[1])
       .slice(0, 4)
       .map(([k]) => k);
-  }, [leads]);
+  }, [leads, isSuperAdmin]);
 
   const handleResetFilters = () => {
     setStatusFilter('ALL');
