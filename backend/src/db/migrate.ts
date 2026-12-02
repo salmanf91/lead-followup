@@ -21,13 +21,14 @@ export async function ensureRuntimeSchema() {
     await client.query(`ALTER TABLE leads ADD COLUMN IF NOT EXISTS closed_reason VARCHAR(64)`);
     await client.query(`UPDATE leads SET positive_substatus = 'INTERESTED' WHERE feedback_status = 'POSITIVE' AND positive_substatus IS NULL`).catch(() => {});
 
-    // Backfill closed_reason for existing NEGATIVE / INVALID_DUPLICATE leads without one
+    // Backfill closed_reason from actual notes/remarks for closed leads with missing or legacy enum values
     const closedNullRes = await client
       .query(
-        `SELECT l.id, l.feedback_status, l.phone_raw, l.phone_normalized,
-                COALESCE((SELECT string_agg(fn.note_text, ' ') FROM follow_up_notes fn WHERE fn.lead_id = l.id), '') AS notes_text
+        `SELECT l.id, l.feedback_status, l.phone_raw, l.phone_normalized, l.closed_reason,
+                COALESCE((SELECT string_agg(fn.note_text, ' | ') FROM follow_up_notes fn WHERE fn.lead_id = l.id), '') AS notes_text
          FROM leads l
-         WHERE l.feedback_status IN ('NEGATIVE', 'INVALID_DUPLICATE') AND l.closed_reason IS NULL`
+         WHERE l.feedback_status IN ('NEGATIVE', 'INVALID_DUPLICATE')
+           AND (l.closed_reason IS NULL OR l.closed_reason ~ '^[A-Z_]+$')`
       )
       .catch(() => ({ rows: [] as any[] }));
     for (const row of closedNullRes.rows) {

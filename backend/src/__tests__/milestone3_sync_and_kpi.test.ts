@@ -122,26 +122,26 @@ describe('Milestone 3 — Hybrid Sync Engine & KPI Aggregation', () => {
       expect(conv.feedbackStatus).toBe('POSITIVE');
       expect(conv.positiveSubstatus).toBe('CONVERTED');
 
-      // Negative (e.g. not interested, dead lead, fees too high, registered in another school)
+      // Negative & Invalid/Duplicate (dynamic closed reasons derived from sheet feedback/notes)
       const neg = classifyLeadStatus('Not interested', ['father declined admission']);
       expect(neg.feedbackStatus).toBe('NEGATIVE');
-      expect(neg.closedReason).toBe('NOT_INTERESTED');
+      expect(neg.closedReason).toBe('Not interested');
 
       const fees = classifyLeadStatus('', ['Fees too high for parent']);
       expect(fees.feedbackStatus).toBe('NEGATIVE');
-      expect(fees.closedReason).toBe('FEES_TOO_HIGH');
+      expect(fees.closedReason).toBe('Fees too high for parent');
 
       const elsewhere = classifyLeadStatus('Registered in another school', []);
       expect(elsewhere.feedbackStatus).toBe('NEGATIVE');
-      expect(elsewhere.closedReason).toBe('REGISTERED_ELSEWHERE');
+      expect(elsewhere.closedReason).toBe('Registered in another school');
 
       const noPhone = classifyLeadStatus('Invalid', ['missing contact'], undefined, false);
       expect(noPhone.feedbackStatus).toBe('INVALID_DUPLICATE');
-      expect(noPhone.closedReason).toBe('NO_PHONE_NUMBER');
+      expect(noPhone.closedReason).toBe('No phone number');
 
       const invalidNum = classifyLeadStatus('Invalid number', []);
       expect(invalidNum.feedbackStatus).toBe('INVALID_DUPLICATE');
-      expect(invalidNum.closedReason).toBe('INVALID_NUMBER');
+      expect(invalidNum.closedReason).toBe('Invalid number');
 
       // Invalid / Duplicate
       const dup = classifyLeadStatus('Duplicate', []);

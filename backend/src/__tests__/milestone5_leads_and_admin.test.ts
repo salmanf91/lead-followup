@@ -302,9 +302,9 @@ describe('Milestone 5 — Lead Management, Write-Back & School Admin APIs', () =
       (db.query as any).mockImplementation((sql: string, params: any[]) => {
         if (sql.includes('UPDATE leads')) {
           expect(params[0]).toBe('NEGATIVE');
-          expect(params[5]).toBe('FEES_TOO_HIGH');
+          expect(params[5]).toBe('Fees too high');
           return Promise.resolve({
-            rows: [{ id: 'lead-1', feedback_status: 'NEGATIVE', closed_reason: 'FEES_TOO_HIGH' }],
+            rows: [{ id: 'lead-1', feedback_status: 'NEGATIVE', closed_reason: 'Fees too high' }],
           });
         }
         return Promise.resolve({ rows: [] });
@@ -315,12 +315,12 @@ describe('Milestone 5 — Lead Management, Write-Back & School Admin APIs', () =
         .set('Cookie', `token=${counselorToken}`)
         .send({
           feedbackStatus: 'NEGATIVE',
-          closedReason: 'FEES_TOO_HIGH',
+          closedReason: 'Fees too high',
         });
 
       expect(res.status).toBe(200);
       expect(res.body.lead.feedback_status).toBe('NEGATIVE');
-      expect(res.body.lead.closed_reason).toBe('FEES_TOO_HIGH');
+      expect(res.body.lead.closed_reason).toBe('Fees too high');
     });
   });
 

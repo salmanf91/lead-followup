@@ -195,7 +195,13 @@ export default function CreateTenantModal({ isOpen, onClose, onCreated }: Props)
                   />
                 </div>
                 <p className="text-[11px] text-slate-400 mt-1 font-mono">
-                  Portal URL: <span className="text-indigo-600 font-semibold">{slug || 'slug'}.yourplatform.com</span>
+                  Portal URL:{' '}
+                  <span className="text-indigo-600 font-semibold">
+                    {slug || 'slug'}.
+                    {typeof window !== 'undefined' && /^admin\./i.test(window.location.hostname)
+                      ? window.location.hostname.replace(/^admin\./i, '')
+                      : 'yourplatform.com'}
+                  </span>
                 </p>
               </div>
             </div>

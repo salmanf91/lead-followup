@@ -17,18 +17,7 @@ export type UserRole = 'SUPER_ADMIN' | 'SCHOOL_ADMIN' | 'COUNSELOR';
 export type FeedbackStatus = 'POSITIVE' | 'PENDING' | 'NEGATIVE' | 'NOT_CONTACTED' | 'INVALID_DUPLICATE';
 export type PendingSubstatus = 'MSG_NO_REPLY' | 'CALLED_NO_ANSWER' | 'ANSWERED_NO_DECISION' | 'OTHER';
 export type PositiveSubstatus = 'INTERESTED' | 'CONVERTED';
-export type ClosedReason =
-  | 'NOT_INTERESTED'
-  | 'FEES_TOO_HIGH'
-  | 'REGISTERED_ELSEWHERE'
-  | 'LIVES_FAR_OR_MOVED'
-  | 'CANNOT_SERVE'
-  | 'DO_NOT_CONTACT'
-  | 'NO_RESPONSE_DEAD'
-  | 'INVALID_NUMBER'
-  | 'NOT_A_LEAD'
-  | 'NO_PHONE_NUMBER'
-  | 'DUPLICATE_OR_REPEAT';
+export type ClosedReason = string;
 export type NoteSource = 'GOOGLE_SHEET' | 'WEB_APP';
 
 export interface Tenant {

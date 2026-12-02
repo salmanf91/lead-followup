@@ -14,40 +14,7 @@ export interface ExcelConfig {
   msClientSecret?: string | null;
   hasClientSecret?: boolean;
 }
-export type ClosedReason =
-  | 'NOT_INTERESTED'
-  | 'FEES_TOO_HIGH'
-  | 'REGISTERED_ELSEWHERE'
-  | 'LIVES_FAR_OR_MOVED'
-  | 'CANNOT_SERVE'
-  | 'DO_NOT_CONTACT'
-  | 'NO_RESPONSE_DEAD'
-  | 'INVALID_NUMBER'
-  | 'NOT_A_LEAD'
-  | 'NO_PHONE_NUMBER'
-  | 'DUPLICATE_OR_REPEAT';
-
-export const CLOSED_REASON_OPTIONS: Array<{ key: ClosedReason; label: string }> = [
-  { key: 'NOT_INTERESTED', label: 'Not interested' },
-  { key: 'FEES_TOO_HIGH', label: 'Fees too high' },
-  { key: 'REGISTERED_ELSEWHERE', label: 'Registered in another school' },
-  { key: 'LIVES_FAR_OR_MOVED', label: 'Lives far or moved' },
-  { key: 'CANNOT_SERVE', label: 'School cannot serve' },
-  { key: 'DO_NOT_CONTACT', label: 'Do not contact' },
-  { key: 'NO_RESPONSE_DEAD', label: 'No response (dead lead)' },
-  { key: 'INVALID_NUMBER', label: 'Invalid number' },
-  { key: 'NOT_A_LEAD', label: 'Not a lead' },
-  { key: 'NO_PHONE_NUMBER', label: 'No phone number' },
-  { key: 'DUPLICATE_OR_REPEAT', label: 'Duplicate or repeat' },
-];
-
-export const CLOSED_REASON_LABELS: Record<string, string> = CLOSED_REASON_OPTIONS.reduce(
-  (acc, item) => {
-    acc[item.key] = item.label;
-    return acc;
-  },
-  {} as Record<string, string>
-);
+export type ClosedReason = string;
 
 export interface PublicTenantConfig {
   id?: string;
@@ -162,6 +129,7 @@ export interface DashboardOverview {
     date: string;
     count: number;
   }>;
+  dailyIntakeUnclearCount?: number;
   priorityLeads: Array<{
     id: string;
     parentName: string;
