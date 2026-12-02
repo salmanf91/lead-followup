@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { LeadRecord, LeadNote } from '../../types';
+import { LeadRecord, LeadNote, CLOSED_REASON_OPTIONS, CLOSED_REASON_LABELS } from '../../types';
 import { getLeadDetails, addLeadNote } from '../../lib/api';
 
 interface LeadDrawerProps {
@@ -38,6 +38,7 @@ export default function LeadDrawer({ leadId, tenantId, isSuperAdmin = false, onC
   const [feedbackStatus, setFeedbackStatus] = useState<string>('PENDING');
   const [pendingSubstatus, setPendingSubstatus] = useState<string>('MSG_NO_REPLY');
   const [positiveSubstatus, setPositiveSubstatus] = useState<'INTERESTED' | 'CONVERTED'>('INTERESTED');
+  const [closedReason, setClosedReason] = useState<string>('NOT_INTERESTED');
   const [noteText, setNoteText] = useState<string>('');
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -59,6 +60,10 @@ export default function LeadDrawer({ leadId, tenantId, isSuperAdmin = false, onC
         setFeedbackStatus(data.lead.feedback_status || 'PENDING');
         setPendingSubstatus(data.lead.pending_substatus || 'MSG_NO_REPLY');
         setPositiveSubstatus(data.lead.positive_substatus === 'CONVERTED' ? 'CONVERTED' : 'INTERESTED');
+        setClosedReason(
+          data.lead.closed_reason ||
+            (data.lead.feedback_status === 'INVALID_DUPLICATE' ? 'DUPLICATE_OR_REPEAT' : 'NOT_INTERESTED')
+        );
         // Default next stage = highest stage + 1 (max 5)
         const maxStage = (data.notes || []).reduce((max, n) => Math.max(max, n.stage), 0);
         setStage(Math.min(5, Math.max(1, maxStage + 1)));
@@ -88,12 +93,14 @@ export default function LeadDrawer({ leadId, tenantId, isSuperAdmin = false, onC
     setSubmitting(true);
     setSubmitError(null);
     try {
+      const isClosedStatus = feedbackStatus === 'NEGATIVE' || feedbackStatus === 'INVALID_DUPLICATE';
       const res = await addLeadNote(leadId, {
         stage,
         noteText: noteText.trim(),
         feedbackStatus,
         pendingSubstatus: feedbackStatus === 'PENDING' ? pendingSubstatus : undefined,
         positiveSubstatus: feedbackStatus === 'POSITIVE' ? positiveSubstatus : undefined,
+        closedReason: isClosedStatus ? closedReason : undefined,
         ...(tenantId ? { tenantId } : {}),
       });
 
@@ -112,7 +119,7 @@ export default function LeadDrawer({ leadId, tenantId, isSuperAdmin = false, onC
     }
   };
 
-  const getStatusBadge = (status: string, posSub?: string | null) => {
+  const getStatusBadge = (status: string, posSub?: string | null, reason?: string | null) => {
     switch (status) {
       case 'POSITIVE':
         return (
@@ -129,11 +136,19 @@ export default function LeadDrawer({ leadId, tenantId, isSuperAdmin = false, onC
       case 'PENDING':
         return <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-amber-50 text-amber-700 border border-amber-200">Pending</span>;
       case 'NEGATIVE':
-        return <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-rose-50 text-rose-700 border border-rose-200">Negative</span>;
+        return (
+          <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-rose-50 text-rose-700 border border-rose-200">
+            Negative{reason && CLOSED_REASON_LABELS[reason] ? ` · ${CLOSED_REASON_LABELS[reason]}` : ''}
+          </span>
+        );
       case 'NOT_CONTACTED':
         return <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-slate-100 text-slate-700 border border-slate-200">Not Contacted</span>;
       case 'INVALID_DUPLICATE':
-        return <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-purple-50 text-purple-700 border border-purple-200">Invalid / Duplicate</span>;
+        return (
+          <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-purple-50 text-purple-700 border border-purple-200">
+            Invalid / Dup{reason && CLOSED_REASON_LABELS[reason] ? ` · ${CLOSED_REASON_LABELS[reason]}` : ''}
+          </span>
+        );
       default:
         return <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-slate-100 text-slate-700">{status}</span>;
     }
@@ -157,7 +172,7 @@ export default function LeadDrawer({ leadId, tenantId, isSuperAdmin = false, onC
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Lead Details & History</span>
-                {lead && getStatusBadge(lead.feedback_status, lead.positive_substatus)}
+                {lead && getStatusBadge(lead.feedback_status, lead.positive_substatus, lead.closed_reason)}
               </div>
               <h2 className="text-xl font-bold text-slate-900 mt-1" dir="auto">
                 {loading ? 'Loading...' : lead?.parent_name || 'Lead Details'}
@@ -410,6 +425,25 @@ export default function LeadDrawer({ leadId, tenantId, isSuperAdmin = false, onC
                         >
                           <option value="INTERESTED">Interested People (Shown interest in admission)</option>
                           <option value="CONVERTED">Converted People (Completed admission process)</option>
+                        </select>
+                      </div>
+                    )}
+
+                    {(feedbackStatus === 'NEGATIVE' || feedbackStatus === 'INVALID_DUPLICATE') && (
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Reason for Closed Lead
+                        </label>
+                        <select
+                          value={closedReason}
+                          onChange={(e) => setClosedReason(e.target.value)}
+                          className="w-full text-xs rounded-lg border border-rose-300 py-1.5 px-2.5 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-rose-500"
+                        >
+                          {CLOSED_REASON_OPTIONS.map((opt) => (
+                            <option key={opt.key} value={opt.key}>
+                              {opt.label}
+                            </option>
+                          ))}
                         </select>
                       </div>
                     )}

@@ -284,6 +284,7 @@ export async function getLeads(params: {
   status?: string;
   pendingSubstatus?: string;
   positiveSubstatus?: string;
+  closedReason?: string;
   grade?: string;
   coldOnly?: boolean;
   search?: string;
@@ -298,6 +299,7 @@ export async function getLeads(params: {
   if (params.status && params.status !== 'ALL') query.set('status', params.status);
   if (params.pendingSubstatus) query.set('pendingSubstatus', params.pendingSubstatus);
   if (params.positiveSubstatus && params.positiveSubstatus !== 'ALL') query.set('positiveSubstatus', params.positiveSubstatus);
+  if (params.closedReason && params.closedReason !== 'ALL') query.set('closedReason', params.closedReason);
   if (params.grade && params.grade !== 'ALL') query.set('grade', params.grade);
   if (params.coldOnly) query.set('coldOnly', 'true');
   if (params.search) query.set('search', params.search);
@@ -358,6 +360,7 @@ export async function addLeadNote(
     feedbackStatus?: string;
     pendingSubstatus?: string;
     positiveSubstatus?: string;
+    closedReason?: string;
     tenantId?: string;
   }
 ): Promise<{ success: boolean; note: import('../types').LeadNote; lead: import('../types').LeadRecord }> {
@@ -380,6 +383,7 @@ export async function updateLeadStatus(
     feedbackStatus: string;
     pendingSubstatus?: string;
     positiveSubstatus?: string;
+    closedReason?: string;
     tenantId?: string;
   }
 ): Promise<{ success: boolean; lead: import('../types').LeadRecord }> {

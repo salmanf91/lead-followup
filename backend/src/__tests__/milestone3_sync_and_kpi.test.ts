@@ -122,9 +122,26 @@ describe('Milestone 3 — Hybrid Sync Engine & KPI Aggregation', () => {
       expect(conv.feedbackStatus).toBe('POSITIVE');
       expect(conv.positiveSubstatus).toBe('CONVERTED');
 
-      // Negative (e.g. not interested, dead lead)
+      // Negative (e.g. not interested, dead lead, fees too high, registered in another school)
       const neg = classifyLeadStatus('Not interested', ['father declined admission']);
       expect(neg.feedbackStatus).toBe('NEGATIVE');
+      expect(neg.closedReason).toBe('NOT_INTERESTED');
+
+      const fees = classifyLeadStatus('', ['Fees too high for parent']);
+      expect(fees.feedbackStatus).toBe('NEGATIVE');
+      expect(fees.closedReason).toBe('FEES_TOO_HIGH');
+
+      const elsewhere = classifyLeadStatus('Registered in another school', []);
+      expect(elsewhere.feedbackStatus).toBe('NEGATIVE');
+      expect(elsewhere.closedReason).toBe('REGISTERED_ELSEWHERE');
+
+      const noPhone = classifyLeadStatus('Invalid', ['missing contact'], undefined, false);
+      expect(noPhone.feedbackStatus).toBe('INVALID_DUPLICATE');
+      expect(noPhone.closedReason).toBe('NO_PHONE_NUMBER');
+
+      const invalidNum = classifyLeadStatus('Invalid number', []);
+      expect(invalidNum.feedbackStatus).toBe('INVALID_DUPLICATE');
+      expect(invalidNum.closedReason).toBe('INVALID_NUMBER');
 
       // Invalid / Duplicate
       const dup = classifyLeadStatus('Duplicate', []);

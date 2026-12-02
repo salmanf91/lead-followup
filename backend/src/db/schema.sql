@@ -87,6 +87,7 @@ CREATE TABLE IF NOT EXISTS leads (
     feedback_status feedback_status DEFAULT 'NOT_CONTACTED',
     pending_substatus pending_substatus,
     positive_substatus positive_substatus,
+    closed_reason VARCHAR(64),
     is_duplicate BOOLEAN DEFAULT FALSE,
     lead_date DATE,
     first_contact_at TIMESTAMPTZ,

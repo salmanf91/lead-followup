@@ -41,7 +41,7 @@ import {
   getSuperAdminTenants,
   getSuperAdminTenantById,
 } from '../../lib/api';
-import { AuthUser, PublicTenantConfig, DashboardOverview, TenantRecord, LeadRecord } from '../../types';
+import { AuthUser, PublicTenantConfig, DashboardOverview, TenantRecord, LeadRecord, CLOSED_REASON_OPTIONS } from '../../types';
 import MasterLeadList from './MasterLeadList';
 import LeadDrawer from './LeadDrawer';
 import CsvImportModal from './CsvImportModal';
@@ -149,6 +149,7 @@ export default function SchoolDashboard({
   const [isCounselorModalOpen, setIsCounselorModalOpen] = useState<boolean>(false);
   const [leadFilterStatus, setLeadFilterStatus] = useState<string>('ALL');
   const [leadFilterPositiveSubstatus, setLeadFilterPositiveSubstatus] = useState<string>('ALL');
+  const [leadFilterClosedReason, setLeadFilterClosedReason] = useState<string>('ALL');
   const [refreshLeadsCounter, setRefreshLeadsCounter] = useState<number>(0);
   const [showInactiveCampaigns, setShowInactiveCampaigns] = useState<boolean>(false);
   const [togglingCampaignId, setTogglingCampaignId] = useState<string | null>(null);
@@ -182,6 +183,7 @@ export default function SchoolDashboard({
   const handleFilterStatus = (status: string, positiveSub = 'ALL') => {
     setLeadFilterStatus(status);
     setLeadFilterPositiveSubstatus(status === 'POSITIVE' ? positiveSub : 'ALL');
+    setLeadFilterClosedReason('ALL');
     const elem = document.getElementById('section-leadlist') || document.getElementById('lead-list');
     if (elem) {
       elem.scrollIntoView({ behavior: 'smooth' });
@@ -1166,6 +1168,59 @@ export default function SchoolDashboard({
         </div>
         </div>
 
+        {/* 6b. Reasons for closed leads */}
+        <div id="section-closed-reasons" className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-xs space-y-4 scroll-mt-36">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h3 className="text-base font-bold text-slate-900">
+                Reasons for closed leads
+              </h3>
+              <p className="text-xs text-slate-500 mt-1 max-w-3xl leading-relaxed">
+                Every Negative and Invalid / duplicate lead under one reason: the one that decided it (a Status value, a dashboard entry, or the words of the deciding note). Tap a reason to list its leads.
+              </p>
+            </div>
+            {leadFilterClosedReason !== 'ALL' && (
+              <button
+                type="button"
+                onClick={() => setLeadFilterClosedReason('ALL')}
+                className="text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 px-3 py-1 rounded-xl transition cursor-pointer"
+              >
+                Clear Closed Filter
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+            {(data?.closedReasons || CLOSED_REASON_OPTIONS.map((o) => ({ ...o, count: 0 }))).map((item) => {
+              const isActive = leadFilterClosedReason === item.key;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => {
+                    setLeadFilterStatus('ALL');
+                    setLeadFilterPositiveSubstatus('ALL');
+                    setLeadFilterClosedReason(item.key);
+                    scrollToSection('section-leadlist', 'leadlist');
+                  }}
+                  className={`text-start rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-2 transition cursor-pointer ${
+                    isActive
+                      ? 'bg-rose-50 border-rose-300 ring-2 ring-rose-500/20 shadow-xs'
+                      : 'bg-slate-50/70 hover:bg-white border-slate-200/80 hover:border-[#10457C]/40 hover:shadow-2xs'
+                  }`}
+                >
+                  <span className="text-xs text-slate-700 font-medium leading-snug">
+                    {item.label}
+                  </span>
+                  <span className="text-sm font-extrabold text-slate-900 tabular-nums shrink-0">
+                    {item.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         {/* 7. Campaign Performance Matrix */}
         <div id="section-campaigns" className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden scroll-mt-36">
           <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
@@ -1649,6 +1704,8 @@ export default function SchoolDashboard({
             selectedCampaignId={selectedCampaignId}
             selectedStatus={leadFilterStatus}
             selectedPositiveSubstatus={leadFilterPositiveSubstatus}
+            selectedClosedReason={leadFilterClosedReason}
+            onClearClosedReason={() => setLeadFilterClosedReason('ALL')}
             tenantId={effectiveTenantId}
             isSuperAdmin={isSuperAdmin}
             onSelectLead={(id) => setSelectedLeadId(id)}

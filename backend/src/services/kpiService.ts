@@ -1,5 +1,7 @@
 import { query } from '../db/index.js';
 import { getDashboardCache, setDashboardCache } from './dashboardCache.js';
+import { CLOSED_REASON_DEFINITIONS } from './sheetParser.js';
+import { ClosedReason } from '../types/index.js';
 
 export interface DashboardOverview {
   kpiCards: {
@@ -35,6 +37,11 @@ export interface DashboardOverview {
     interested: { count: number; percent: number };
     converted: { count: number; percent: number };
   };
+  closedReasons: Array<{
+    key: ClosedReason;
+    label: string;
+    count: number;
+  }>;
   funnel: {
     stage1: { completed: number; openWaiting: number };
     stage2: { completed: number; openWaiting: number };
@@ -141,6 +148,17 @@ export async function getDashboardOverview(
        COUNT(*) FILTER (WHERE pending_substatus = 'OTHER')::int AS pending_other,
        COUNT(*) FILTER (WHERE feedback_status = 'POSITIVE' AND COALESCE(positive_substatus::text, 'INTERESTED') = 'INTERESTED')::int AS positive_interested,
        COUNT(*) FILTER (WHERE feedback_status = 'POSITIVE' AND positive_substatus = 'CONVERTED')::int AS positive_converted,
+       COUNT(*) FILTER (WHERE feedback_status IN ('NEGATIVE', 'INVALID_DUPLICATE') AND (closed_reason = 'NOT_INTERESTED' OR (feedback_status = 'NEGATIVE' AND closed_reason IS NULL)))::int AS closed_not_interested,
+       COUNT(*) FILTER (WHERE feedback_status IN ('NEGATIVE', 'INVALID_DUPLICATE') AND closed_reason = 'FEES_TOO_HIGH')::int AS closed_fees_too_high,
+       COUNT(*) FILTER (WHERE feedback_status IN ('NEGATIVE', 'INVALID_DUPLICATE') AND closed_reason = 'REGISTERED_ELSEWHERE')::int AS closed_registered_elsewhere,
+       COUNT(*) FILTER (WHERE feedback_status IN ('NEGATIVE', 'INVALID_DUPLICATE') AND closed_reason = 'LIVES_FAR_OR_MOVED')::int AS closed_lives_far_or_moved,
+       COUNT(*) FILTER (WHERE feedback_status IN ('NEGATIVE', 'INVALID_DUPLICATE') AND closed_reason = 'CANNOT_SERVE')::int AS closed_cannot_serve,
+       COUNT(*) FILTER (WHERE feedback_status IN ('NEGATIVE', 'INVALID_DUPLICATE') AND closed_reason = 'DO_NOT_CONTACT')::int AS closed_do_not_contact,
+       COUNT(*) FILTER (WHERE feedback_status IN ('NEGATIVE', 'INVALID_DUPLICATE') AND closed_reason = 'NO_RESPONSE_DEAD')::int AS closed_no_response_dead,
+       COUNT(*) FILTER (WHERE feedback_status IN ('NEGATIVE', 'INVALID_DUPLICATE') AND closed_reason = 'INVALID_NUMBER')::int AS closed_invalid_number,
+       COUNT(*) FILTER (WHERE feedback_status IN ('NEGATIVE', 'INVALID_DUPLICATE') AND closed_reason = 'NOT_A_LEAD')::int AS closed_not_a_lead,
+       COUNT(*) FILTER (WHERE feedback_status IN ('NEGATIVE', 'INVALID_DUPLICATE') AND closed_reason = 'NO_PHONE_NUMBER')::int AS closed_no_phone_number,
+       COUNT(*) FILTER (WHERE feedback_status IN ('NEGATIVE', 'INVALID_DUPLICATE') AND (closed_reason = 'DUPLICATE_OR_REPEAT' OR (feedback_status = 'INVALID_DUPLICATE' AND closed_reason IS NULL)))::int AS closed_duplicate_or_repeat,
        COUNT(*) FILTER (WHERE lead_date >= (CURRENT_DATE - INTERVAL '7 days'))::int AS new_leads_last_7_days,
        COUNT(*) FILTER (WHERE feedback_status IN ('POSITIVE', 'PENDING') AND last_updated_at < NOW() - INTERVAL '3 days')::int AS going_cold_alert,
        ROUND(AVG(EXTRACT(EPOCH FROM (first_contact_at - lead_date::timestamp)) / 86400)::numeric, 1)::float AS avg_days_to_contact
@@ -185,6 +203,26 @@ export async function getDashboardOverview(
   const positiveConvertedCount = Number(row.positive_converted || 0);
   const calcPositivePercent = (count: number) =>
     positiveCount > 0 ? Math.round((count / positiveCount) * 100) : 0;
+
+  const closedReasonColMap: Record<ClosedReason, string> = {
+    NOT_INTERESTED: 'closed_not_interested',
+    FEES_TOO_HIGH: 'closed_fees_too_high',
+    REGISTERED_ELSEWHERE: 'closed_registered_elsewhere',
+    LIVES_FAR_OR_MOVED: 'closed_lives_far_or_moved',
+    CANNOT_SERVE: 'closed_cannot_serve',
+    DO_NOT_CONTACT: 'closed_do_not_contact',
+    NO_RESPONSE_DEAD: 'closed_no_response_dead',
+    INVALID_NUMBER: 'closed_invalid_number',
+    NOT_A_LEAD: 'closed_not_a_lead',
+    NO_PHONE_NUMBER: 'closed_no_phone_number',
+    DUPLICATE_OR_REPEAT: 'closed_duplicate_or_repeat',
+  };
+
+  const closedReasons = CLOSED_REASON_DEFINITIONS.map((def) => ({
+    key: def.key,
+    label: def.label,
+    count: Number(row[closedReasonColMap[def.key]] || 0),
+  }));
 
   // 3. Follow-up Stage Funnel (Stages 1, 2, 3)
   const funnelRes = await query(
@@ -397,6 +435,7 @@ export async function getDashboardOverview(
         percent: calcPositivePercent(positiveConvertedCount),
       },
     },
+    closedReasons,
     funnel: {
       stage1: { completed: stage1Completed, openWaiting: stage1Waiting },
       stage2: { completed: stage2Completed, openWaiting: stage2Waiting },
