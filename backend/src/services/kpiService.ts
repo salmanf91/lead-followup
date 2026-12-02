@@ -1,6 +1,5 @@
 import { query } from '../db/index.js';
 import { getDashboardCache, setDashboardCache } from './dashboardCache.js';
-import { CLOSED_REASON_DEFINITIONS } from './sheetParser.js';
 import { ClosedReason } from '../types/index.js';
 
 export interface DashboardOverview {
@@ -61,6 +60,7 @@ export interface DashboardOverview {
     date: string;
     count: number;
   }>;
+  dailyIntakeUnclearCount?: number;
   priorityLeads: Array<{
     id: string;
     parentName: string;
@@ -148,17 +148,19 @@ export async function getDashboardOverview(
        COUNT(*) FILTER (WHERE pending_substatus = 'OTHER')::int AS pending_other,
        COUNT(*) FILTER (WHERE feedback_status = 'POSITIVE' AND COALESCE(positive_substatus::text, 'INTERESTED') = 'INTERESTED')::int AS positive_interested,
        COUNT(*) FILTER (WHERE feedback_status = 'POSITIVE' AND positive_substatus = 'CONVERTED')::int AS positive_converted,
-       COUNT(*) FILTER (WHERE feedback_status IN ('NEGATIVE', 'INVALID_DUPLICATE') AND (closed_reason = 'NOT_INTERESTED' OR (feedback_status = 'NEGATIVE' AND closed_reason IS NULL)))::int AS closed_not_interested,
-       COUNT(*) FILTER (WHERE feedback_status IN ('NEGATIVE', 'INVALID_DUPLICATE') AND closed_reason = 'FEES_TOO_HIGH')::int AS closed_fees_too_high,
-       COUNT(*) FILTER (WHERE feedback_status IN ('NEGATIVE', 'INVALID_DUPLICATE') AND closed_reason = 'REGISTERED_ELSEWHERE')::int AS closed_registered_elsewhere,
-       COUNT(*) FILTER (WHERE feedback_status IN ('NEGATIVE', 'INVALID_DUPLICATE') AND closed_reason = 'LIVES_FAR_OR_MOVED')::int AS closed_lives_far_or_moved,
-       COUNT(*) FILTER (WHERE feedback_status IN ('NEGATIVE', 'INVALID_DUPLICATE') AND closed_reason = 'CANNOT_SERVE')::int AS closed_cannot_serve,
-       COUNT(*) FILTER (WHERE feedback_status IN ('NEGATIVE', 'INVALID_DUPLICATE') AND closed_reason = 'DO_NOT_CONTACT')::int AS closed_do_not_contact,
-       COUNT(*) FILTER (WHERE feedback_status IN ('NEGATIVE', 'INVALID_DUPLICATE') AND closed_reason = 'NO_RESPONSE_DEAD')::int AS closed_no_response_dead,
-       COUNT(*) FILTER (WHERE feedback_status IN ('NEGATIVE', 'INVALID_DUPLICATE') AND closed_reason = 'INVALID_NUMBER')::int AS closed_invalid_number,
-       COUNT(*) FILTER (WHERE feedback_status IN ('NEGATIVE', 'INVALID_DUPLICATE') AND closed_reason = 'NOT_A_LEAD')::int AS closed_not_a_lead,
-       COUNT(*) FILTER (WHERE feedback_status IN ('NEGATIVE', 'INVALID_DUPLICATE') AND closed_reason = 'NO_PHONE_NUMBER')::int AS closed_no_phone_number,
-       COUNT(*) FILTER (WHERE feedback_status IN ('NEGATIVE', 'INVALID_DUPLICATE') AND (closed_reason = 'DUPLICATE_OR_REPEAT' OR (feedback_status = 'INVALID_DUPLICATE' AND closed_reason IS NULL)))::int AS closed_duplicate_or_repeat,
+       COUNT(*) FILTER (WHERE lead_date IS NULL)::int AS unclear_date_count,
+       (
+         SELECT COALESCE(json_agg(cr ORDER BY cr.count DESC, cr.label ASC), '[]'::json)
+         FROM (
+           SELECT
+             COALESCE(NULLIF(TRIM(l2.closed_reason), ''), CASE WHEN l2.feedback_status = 'INVALID_DUPLICATE' THEN 'Invalid / Duplicate' ELSE 'Not interested' END) AS label,
+             COUNT(*)::int AS count
+           FROM leads l2
+           WHERE l2.tenant_id = $1 ${normCampaignId ? 'AND l2.campaign_id = $2' : ''}
+             AND l2.feedback_status IN ('NEGATIVE', 'INVALID_DUPLICATE')
+           GROUP BY 1
+         ) cr
+       ) AS closed_reasons_json,
        COUNT(*) FILTER (WHERE lead_date >= (CURRENT_DATE - INTERVAL '7 days'))::int AS new_leads_last_7_days,
        COUNT(*) FILTER (WHERE feedback_status IN ('POSITIVE', 'PENDING') AND last_updated_at < NOW() - INTERVAL '3 days')::int AS going_cold_alert,
        ROUND(AVG(EXTRACT(EPOCH FROM (first_contact_at - lead_date::timestamp)) / 86400)::numeric, 1)::float AS avg_days_to_contact
@@ -204,25 +206,17 @@ export async function getDashboardOverview(
   const calcPositivePercent = (count: number) =>
     positiveCount > 0 ? Math.round((count / positiveCount) * 100) : 0;
 
-  const closedReasonColMap: Record<ClosedReason, string> = {
-    NOT_INTERESTED: 'closed_not_interested',
-    FEES_TOO_HIGH: 'closed_fees_too_high',
-    REGISTERED_ELSEWHERE: 'closed_registered_elsewhere',
-    LIVES_FAR_OR_MOVED: 'closed_lives_far_or_moved',
-    CANNOT_SERVE: 'closed_cannot_serve',
-    DO_NOT_CONTACT: 'closed_do_not_contact',
-    NO_RESPONSE_DEAD: 'closed_no_response_dead',
-    INVALID_NUMBER: 'closed_invalid_number',
-    NOT_A_LEAD: 'closed_not_a_lead',
-    NO_PHONE_NUMBER: 'closed_no_phone_number',
-    DUPLICATE_OR_REPEAT: 'closed_duplicate_or_repeat',
-  };
+  const dailyIntakeUnclearCount = Number(row.unclear_date_count || 0);
 
-  const closedReasons = CLOSED_REASON_DEFINITIONS.map((def) => ({
-    key: def.key,
-    label: def.label,
-    count: Number(row[closedReasonColMap[def.key]] || 0),
-  }));
+  const rawClosedReasons = Array.isArray(row.closed_reasons_json) ? row.closed_reasons_json : [];
+  const closedReasons = rawClosedReasons.map((cr: any) => {
+    const label = String(cr.label || 'Not interested');
+    return {
+      key: label,
+      label,
+      count: Number(cr.count || 0),
+    };
+  });
 
   // 3. Follow-up Stage Funnel (Stages 1, 2, 3)
   const funnelRes = await query(
@@ -283,20 +277,20 @@ export async function getDashboardOverview(
     };
   });
 
-  // 5. Daily Lead Intake Timeline (Last 30 Days)
+  // 5. Daily Lead Intake Timeline (By Date column, chronological across all dated rows)
   const intakeRes = await query(
     `SELECT
-       COALESCE(lead_date, created_at::date)::text AS intake_date,
+       lead_date::text AS intake_date,
        COUNT(*)::int AS lead_count
      FROM leads
      WHERE tenant_id = $1 ${campaignFilter}
-       AND COALESCE(lead_date, created_at::date) >= CURRENT_DATE - INTERVAL '30 days'
-     GROUP BY intake_date
-     ORDER BY intake_date ASC`,
+       AND lead_date IS NOT NULL
+     GROUP BY lead_date
+     ORDER BY lead_date ASC`,
     scopeParams
   );
   const dailyIntake = intakeRes.rows.map((r) => ({
-    date: r.intake_date,
+    date: String(r.intake_date).slice(0, 10),
     count: Number(r.lead_count || 0),
   }));
 
@@ -443,6 +437,7 @@ export async function getDashboardOverview(
     },
     campaigns,
     dailyIntake,
+    dailyIntakeUnclearCount,
     priorityLeads,
     recentActivities,
     syncInfo: {

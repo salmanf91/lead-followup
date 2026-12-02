@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { LeadRecord, LeadsListResponse, CLOSED_REASON_LABELS } from '../../types';
+import { LeadRecord, LeadsListResponse } from '../../types';
 import { getLeads, getLeadFilters } from '../../lib/api';
 
 interface MasterLeadListProps {
@@ -246,9 +246,9 @@ export default function MasterLeadList({
             <span className="inline-flex items-center px-2 py-0.5 text-xs font-semibold rounded-full bg-rose-50 text-rose-700 border border-rose-200">
               Negative
             </span>
-            {closedReason && CLOSED_REASON_LABELS[closedReason] && (
+            {closedReason && (
               <span className="text-[10px] text-rose-600 font-medium ps-1">
-                {CLOSED_REASON_LABELS[closedReason]}
+                {closedReason}
               </span>
             )}
           </div>
@@ -265,9 +265,9 @@ export default function MasterLeadList({
             <span className="inline-flex items-center px-2 py-0.5 text-xs font-semibold rounded-full bg-purple-50 text-purple-700 border border-purple-200">
               Invalid / Dup
             </span>
-            {closedReason && CLOSED_REASON_LABELS[closedReason] && (
+            {closedReason && (
               <span className="text-[10px] text-purple-600 font-medium ps-1">
-                {CLOSED_REASON_LABELS[closedReason]}
+                {closedReason}
               </span>
             )}
           </div>
@@ -362,7 +362,7 @@ export default function MasterLeadList({
         {closedReasonFilter !== 'ALL' && (
           <div className="flex flex-wrap items-center gap-2 ps-1">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-semibold bg-rose-50 text-rose-800 border border-rose-200">
-              <span>Closed Reason: {CLOSED_REASON_LABELS[closedReasonFilter] || closedReasonFilter}</span>
+              <span>Closed Reason: {closedReasonFilter}</span>
               <button
                 type="button"
                 onClick={() => {

@@ -41,7 +41,7 @@ import {
   getSuperAdminTenants,
   getSuperAdminTenantById,
 } from '../../lib/api';
-import { AuthUser, PublicTenantConfig, DashboardOverview, TenantRecord, LeadRecord, CLOSED_REASON_OPTIONS } from '../../types';
+import { AuthUser, PublicTenantConfig, DashboardOverview, TenantRecord, LeadRecord } from '../../types';
 import MasterLeadList from './MasterLeadList';
 import LeadDrawer from './LeadDrawer';
 import CsvImportModal from './CsvImportModal';
@@ -153,6 +153,7 @@ export default function SchoolDashboard({
   const [refreshLeadsCounter, setRefreshLeadsCounter] = useState<number>(0);
   const [showInactiveCampaigns, setShowInactiveCampaigns] = useState<boolean>(false);
   const [togglingCampaignId, setTogglingCampaignId] = useState<string | null>(null);
+  const [intakeWindowDays, setIntakeWindowDays] = useState<number>(31);
 
   // First-row KPI counter -> Priority Leads section filter state
   const [priorityCounterFilter, setPriorityCounterFilter] = useState<PriorityCounterFilter>('PRIORITY');
@@ -625,18 +626,18 @@ export default function SchoolDashboard({
 
         {/* 3. Primary KPI Cards Grid */}
         <div id="section-overview" className="space-y-6 scroll-mt-36">
-        <div className="grid grid-cols-2 lg:grid-cols-6 gap-3.5 sm:gap-4">
+        <div className="grid grid-cols-2 lg:grid-cols-6 gap-3.5 sm:gap-4 items-stretch">
           {/* Total Leads */}
           <button
             type="button"
             onClick={() => handleSelectKpiFilter('ALL')}
-            className={`bespoke-card rounded-2xl overflow-hidden transition-all duration-200 text-start cursor-pointer hover:-translate-y-0.5 hover:shadow-md group ${
+            className={`bespoke-card rounded-2xl overflow-hidden transition-all duration-200 flex flex-col justify-start items-stretch w-full text-start cursor-pointer hover:-translate-y-0.5 hover:shadow-md group ${
               priorityCounterFilter === 'ALL' ? 'ring-2 ring-slate-700 shadow-md' : ''
             }`}
             title="View all leads in Priority Leads section"
           >
-            <div className="h-1 bg-slate-700" />
-            <div className="p-4">
+            <div className="h-1 w-full shrink-0 bg-slate-700" />
+            <div className="w-full p-4">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
                   Total Leads
@@ -656,13 +657,13 @@ export default function SchoolDashboard({
           <button
             type="button"
             onClick={() => handleSelectKpiFilter('FOLLOWED')}
-            className={`bespoke-card rounded-2xl overflow-hidden transition-all duration-200 text-start cursor-pointer hover:-translate-y-0.5 hover:shadow-md group ${
+            className={`bespoke-card rounded-2xl overflow-hidden transition-all duration-200 flex flex-col justify-start items-stretch w-full text-start cursor-pointer hover:-translate-y-0.5 hover:shadow-md group ${
               priorityCounterFilter === 'FOLLOWED' ? 'ring-2 ring-indigo-500 shadow-md' : ''
             }`}
             title="View followed-up leads in Priority Leads section"
           >
-            <div className="h-1 bg-indigo-500" />
-            <div className="p-4">
+            <div className="h-1 w-full shrink-0 bg-indigo-500" />
+            <div className="w-full p-4">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-bold text-indigo-600 uppercase tracking-wider">
                   Followed Up
@@ -690,13 +691,13 @@ export default function SchoolDashboard({
           <button
             type="button"
             onClick={() => handleSelectKpiFilter('REMAINING')}
-            className={`bespoke-card rounded-2xl overflow-hidden transition-all duration-200 text-start cursor-pointer hover:-translate-y-0.5 hover:shadow-md group ${
+            className={`bespoke-card rounded-2xl overflow-hidden transition-all duration-200 flex flex-col justify-start items-stretch w-full text-start cursor-pointer hover:-translate-y-0.5 hover:shadow-md group ${
               priorityCounterFilter === 'REMAINING' ? 'ring-2 ring-amber-500 shadow-md' : ''
             }`}
             title="View remaining leads in Priority Leads section"
           >
-            <div className="h-1 bg-amber-400" />
-            <div className="p-4">
+            <div className="h-1 w-full shrink-0 bg-amber-400" />
+            <div className="w-full p-4">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-bold text-amber-600 uppercase tracking-wider">
                   Remaining
@@ -714,7 +715,7 @@ export default function SchoolDashboard({
           <button
             type="button"
             onClick={() => handleSelectKpiFilter('POSITIVE')}
-            className={`bespoke-card rounded-2xl overflow-hidden transition-all duration-200 text-start cursor-pointer hover:-translate-y-0.5 hover:shadow-md group ${
+            className={`bespoke-card rounded-2xl overflow-hidden transition-all duration-200 flex flex-col justify-start items-stretch w-full text-start cursor-pointer hover:-translate-y-0.5 hover:shadow-md group ${
               priorityCounterFilter === 'POSITIVE' ||
               priorityCounterFilter === 'POSITIVE_INTERESTED' ||
               priorityCounterFilter === 'POSITIVE_CONVERTED'
@@ -723,8 +724,8 @@ export default function SchoolDashboard({
             }`}
             title="View positive leads in Priority Leads section"
           >
-            <div className="h-1 bg-emerald-500" />
-            <div className="p-4">
+            <div className="h-1 w-full shrink-0 bg-emerald-500" />
+            <div className="w-full p-4">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-bold text-emerald-600 uppercase tracking-wider">
                   Positive
@@ -752,13 +753,13 @@ export default function SchoolDashboard({
           <button
             type="button"
             onClick={() => handleSelectKpiFilter('PENDING')}
-            className={`bespoke-card rounded-2xl overflow-hidden transition-all duration-200 text-start cursor-pointer hover:-translate-y-0.5 hover:shadow-md group ${
+            className={`bespoke-card rounded-2xl overflow-hidden transition-all duration-200 flex flex-col justify-start items-stretch w-full text-start cursor-pointer hover:-translate-y-0.5 hover:shadow-md group ${
               priorityCounterFilter === 'PENDING' ? 'ring-2 ring-sky-500 shadow-md' : ''
             }`}
             title="View pending leads in Priority Leads section"
           >
-            <div className="h-1 bg-sky-500" />
-            <div className="p-4">
+            <div className="h-1 w-full shrink-0 bg-sky-500" />
+            <div className="w-full p-4">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-bold text-sky-600 uppercase tracking-wider">
                   Pending
@@ -776,13 +777,13 @@ export default function SchoolDashboard({
           <button
             type="button"
             onClick={() => handleSelectKpiFilter('NEGATIVE')}
-            className={`bespoke-card rounded-2xl overflow-hidden transition-all duration-200 text-start cursor-pointer hover:-translate-y-0.5 hover:shadow-md group ${
+            className={`bespoke-card rounded-2xl overflow-hidden transition-all duration-200 flex flex-col justify-start items-stretch w-full text-start cursor-pointer hover:-translate-y-0.5 hover:shadow-md group ${
               priorityCounterFilter === 'NEGATIVE' ? 'ring-2 ring-rose-500 shadow-md' : ''
             }`}
             title="View negative/lost leads in Priority Leads section"
           >
-            <div className="h-1 bg-rose-500" />
-            <div className="p-4">
+            <div className="h-1 w-full shrink-0 bg-rose-500" />
+            <div className="w-full p-4">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-bold text-rose-600 uppercase tracking-wider">
                   Negative / Lost
@@ -1168,7 +1169,7 @@ export default function SchoolDashboard({
         </div>
         </div>
 
-        {/* 6b. Reasons for closed leads */}
+        {/* 6b. Reasons for closed leads (Dynamic from Sheet / Notes) */}
         <div id="section-closed-reasons" className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-xs space-y-4 scroll-mt-36">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
@@ -1176,7 +1177,7 @@ export default function SchoolDashboard({
                 Reasons for closed leads
               </h3>
               <p className="text-xs text-slate-500 mt-1 max-w-3xl leading-relaxed">
-                Every Negative and Invalid / duplicate lead under one reason: the one that decided it (a Status value, a dashboard entry, or the words of the deciding note). Tap a reason to list its leads.
+                Every Negative and Invalid / duplicate lead grouped by the actual reason in your sheet or deciding follow-up note. Tap any reason to list its leads.
               </p>
             </div>
             {leadFilterClosedReason !== 'ALL' && (
@@ -1190,36 +1191,160 @@ export default function SchoolDashboard({
             )}
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-            {(data?.closedReasons || CLOSED_REASON_OPTIONS.map((o) => ({ ...o, count: 0 }))).map((item) => {
-              const isActive = leadFilterClosedReason === item.key;
-              return (
-                <button
-                  key={item.key}
-                  type="button"
-                  onClick={() => {
-                    setLeadFilterStatus('ALL');
-                    setLeadFilterPositiveSubstatus('ALL');
-                    setLeadFilterClosedReason(item.key);
-                    scrollToSection('section-leadlist', 'leadlist');
-                  }}
-                  className={`text-start rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-2 transition cursor-pointer ${
-                    isActive
-                      ? 'bg-rose-50 border-rose-300 ring-2 ring-rose-500/20 shadow-xs'
-                      : 'bg-slate-50/70 hover:bg-white border-slate-200/80 hover:border-[#10457C]/40 hover:shadow-2xs'
-                  }`}
-                >
-                  <span className="text-xs text-slate-700 font-medium leading-snug">
-                    {item.label}
-                  </span>
-                  <span className="text-sm font-extrabold text-slate-900 tabular-nums shrink-0">
-                    {item.count}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+          {(data?.closedReasons || []).length === 0 ? (
+            <div className="py-5 text-center text-xs text-slate-400 bg-slate-50/70 rounded-xl border border-dashed border-slate-200">
+              No closed (Negative or Invalid / Duplicate) leads recorded in this scope yet.
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+              {(data?.closedReasons || []).map((item) => {
+                const isActive = leadFilterClosedReason === item.key;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => {
+                      setLeadFilterStatus('ALL');
+                      setLeadFilterPositiveSubstatus('ALL');
+                      setLeadFilterClosedReason(item.key);
+                      scrollToSection('section-leadlist', 'leadlist');
+                    }}
+                    className={`text-start rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-2 transition cursor-pointer ${
+                      isActive
+                        ? 'bg-rose-50 border-rose-300 ring-2 ring-rose-500/20 shadow-xs'
+                        : 'bg-slate-50/70 hover:bg-white border-slate-200/80 hover:border-[#10457C]/40 hover:shadow-2xs'
+                    }`}
+                  >
+                    <span className="text-xs text-slate-700 font-medium leading-snug break-words">
+                      {item.label}
+                    </span>
+                    <span className="text-sm font-extrabold text-slate-900 tabular-nums shrink-0">
+                      {item.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
+
+        {/* 6c. New leads per day (By Sheet Date column) */}
+        {(() => {
+          const rawMap = new Map<string, number>();
+          for (const d of dailyIntake) {
+            if (d.date) rawMap.set(d.date.slice(0, 10), (rawMap.get(d.date.slice(0, 10)) || 0) + d.count);
+          }
+          const sortedDates = Array.from(rawMap.keys()).sort();
+          const series: Array<{ date: string; count: number }> = [];
+          if (sortedDates.length > 0) {
+            const minDate = new Date(`${sortedDates[0]}T00:00:00Z`);
+            const endDate = new Date(`${sortedDates[sortedDates.length - 1]}T00:00:00Z`);
+            const candidateStart = new Date(endDate);
+            candidateStart.setUTCDate(candidateStart.getUTCDate() - (intakeWindowDays - 1));
+            const startDate = minDate > candidateStart ? minDate : candidateStart;
+            const cursor = new Date(startDate);
+            while (cursor <= endDate) {
+              const iso = cursor.toISOString().slice(0, 10);
+              series.push({ date: iso, count: rawMap.get(iso) || 0 });
+              cursor.setUTCDate(cursor.getUTCDate() + 1);
+            }
+          }
+
+          const maxCount = Math.max(...series.map((d) => d.count), 1);
+          const unclearCount = data?.dailyIntakeUnclearCount ?? 0;
+
+          const formatShortDay = (iso: string) => {
+            const d = new Date(`${iso}T00:00:00Z`);
+            if (isNaN(d.getTime())) return iso;
+            return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+          };
+
+          return (
+            <div id="section-intake" className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-xs space-y-4 scroll-mt-36">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2.5">
+                    <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                      <Calendar className="w-4 h-4 text-[#2563EB]" />
+                      <span>New leads per day</span>
+                    </h3>
+                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-[#2563EB] border border-blue-200/70 tabular-nums">
+                      {(kpis?.totalLeads || 0).toLocaleString()} total leads
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-1">
+                    By the Date column. {unclearCount} {unclearCount === 1 ? 'lead' : 'leads'} with no or unclear date{' '}
+                    {unclearCount === 1 ? 'is' : 'are'} left out of this chart only. Days with no new lead show as empty.
+                  </p>
+                </div>
+
+                <div className="inline-flex items-center bg-slate-100 p-0.5 rounded-xl border border-slate-200/70 text-[11px] font-semibold">
+                  {[14, 31, 60].map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() => setIntakeWindowDays(d)}
+                      className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                        intakeWindowDays === d
+                          ? 'bg-white text-[#10457C] shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {d}d
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="bg-slate-50/40 border border-slate-200/70 rounded-2xl p-4 sm:p-5">
+                {series.length === 0 ? (
+                  <div className="h-36 flex items-center justify-center text-xs text-slate-400">
+                    No dated leads available for {activeCampaignName} yet.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto pb-1">
+                    <div
+                      className="h-44 flex items-end gap-1.5 sm:gap-2 pt-6"
+                      style={{ minWidth: `${Math.max(580, series.length * 26)}px` }}
+                    >
+                      {series.map((bar, idx) => {
+                        const heightPct = bar.count > 0 ? Math.max(8, Math.round((bar.count / maxCount) * 100)) : 0;
+                        const showLabel =
+                          series.length <= 18 || idx % 2 === 0 || idx === series.length - 1;
+                        return (
+                          <div
+                            key={bar.date}
+                            className="flex-1 min-w-[20px] h-full flex flex-col justify-end items-center group"
+                            title={`${formatShortDay(bar.date)}: ${bar.count} lead${bar.count === 1 ? '' : 's'}`}
+                          >
+                            <div className="w-full flex-1 flex flex-col justify-end items-center">
+                              {bar.count > 0 && (
+                                <span className="text-[10px] font-bold text-slate-700 tabular-nums mb-1 leading-none">
+                                  {bar.count}
+                                </span>
+                              )}
+                              {bar.count > 0 && (
+                                <div
+                                  style={{ height: `${heightPct}%` }}
+                                  className="w-full max-w-[22px] bg-[#2563EB] group-hover:bg-[#1D4ED8] rounded-t-md transition-all duration-200"
+                                />
+                              )}
+                            </div>
+                            <div className="w-full border-t border-slate-200/70 mt-1.5 pt-1 text-center">
+                              <span className="text-[9px] font-medium text-slate-400 whitespace-nowrap block h-3">
+                                {showLabel ? formatShortDay(bar.date) : ''}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* 7. Campaign Performance Matrix */}
         <div id="section-campaigns" className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden scroll-mt-36">
@@ -1382,10 +1507,6 @@ export default function SchoolDashboard({
         {/* 8. Priority Leads to Close (WhatsApp Action Cards) */}
         {(() => {
           const activeMeta = PRIORITY_FILTER_META[priorityCounterFilter];
-          const isPositiveMode =
-            priorityCounterFilter === 'POSITIVE' ||
-            priorityCounterFilter === 'POSITIVE_INTERESTED' ||
-            priorityCounterFilter === 'POSITIVE_CONVERTED';
           const normalizedCards =
             priorityCounterFilter === 'PRIORITY'
               ? priorityLeads
@@ -1466,41 +1587,40 @@ export default function SchoolDashboard({
                 </div>
               </div>
 
-              {/* Sub-category toggle under Positive Leads */}
-              {isPositiveMode && (
-                <div className="flex flex-wrap items-center gap-2 pt-1">
-                  {[
-                    {
-                      filter: 'POSITIVE' as PriorityCounterFilter,
-                      label: `All Positive (${kpis?.positiveCount ?? 0})`,
-                    },
-                    {
-                      filter: 'POSITIVE_INTERESTED' as PriorityCounterFilter,
-                      label: `Interested People (${positiveBreakdown?.interested.count ?? 0})`,
-                    },
-                    {
-                      filter: 'POSITIVE_CONVERTED' as PriorityCounterFilter,
-                      label: `Converted People (${positiveBreakdown?.converted.count ?? 0})`,
-                    },
-                  ].map((pill) => {
-                    const active = priorityCounterFilter === pill.filter;
-                    return (
-                      <button
-                        key={pill.filter}
-                        type="button"
-                        onClick={() => setPriorityCounterFilter(pill.filter)}
-                        className={`px-3 py-1 rounded-xl text-[11px] font-semibold transition cursor-pointer ${
-                          active
+              {/* Always-visible quick filter bar inside Priority Leads section */}
+              <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
+                {[
+                  { filter: 'PRIORITY' as PriorityCounterFilter, label: `Top Priority (${priorityLeads.length})` },
+                  { filter: 'ALL' as PriorityCounterFilter, label: `All Leads (${kpis?.totalLeads ?? 0})` },
+                  { filter: 'FOLLOWED' as PriorityCounterFilter, label: `Followed Up (${kpis?.followedCount ?? 0})` },
+                  { filter: 'REMAINING' as PriorityCounterFilter, label: `Remaining (${kpis?.remainingNotContacted ?? 0})` },
+                  { filter: 'POSITIVE' as PriorityCounterFilter, label: `All Positive (${kpis?.positiveCount ?? 0})`, isPositive: true },
+                  { filter: 'POSITIVE_INTERESTED' as PriorityCounterFilter, label: `Interested People (${positiveBreakdown?.interested.count ?? 0})`, isPositive: true },
+                  { filter: 'POSITIVE_CONVERTED' as PriorityCounterFilter, label: `Converted People (${positiveBreakdown?.converted.count ?? 0})`, isPositive: true },
+                  { filter: 'PENDING' as PriorityCounterFilter, label: `Pending (${kpis?.pendingCount ?? 0})` },
+                  { filter: 'NEGATIVE' as PriorityCounterFilter, label: `Negative / Lost (${kpis?.negativeCount ?? 0})` },
+                ].map((pill) => {
+                  const active = priorityCounterFilter === pill.filter;
+                  return (
+                    <button
+                      key={pill.filter}
+                      type="button"
+                      onClick={() => setPriorityCounterFilter(pill.filter)}
+                      className={`px-3 py-1 rounded-xl text-[11px] font-semibold transition cursor-pointer ${
+                        active
+                          ? pill.isPositive
                             ? 'bg-emerald-600 text-white shadow-xs'
-                            : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200/80'
-                        }`}
-                      >
-                        {pill.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
+                            : 'bg-[#10457C] text-white shadow-xs'
+                          : pill.isPositive
+                          ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200/80'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80'
+                      }`}
+                    >
+                      {pill.label}
+                    </button>
+                  );
+                })}
+              </div>
 
               {priorityLoading ? (
                 <div className="py-10 text-center text-slate-400 text-xs">
@@ -1751,6 +1871,7 @@ export default function SchoolDashboard({
         leadId={selectedLeadId}
         tenantId={effectiveTenantId}
         isSuperAdmin={isSuperAdmin}
+        existingClosedReasons={(data?.closedReasons || []).map((r) => r.label)}
         onClose={() => setSelectedLeadId(null)}
         onLeadUpdated={() => {
           fetchData(selectedCampaignId, true);

@@ -1,64 +1,80 @@
 import { FeedbackStatus, PendingSubstatus, PositiveSubstatus, ClosedReason } from '../types/index.js';
 
-export const CLOSED_REASON_DEFINITIONS: Array<{ key: ClosedReason; label: string }> = [
-  { key: 'NOT_INTERESTED', label: 'Not interested' },
-  { key: 'FEES_TOO_HIGH', label: 'Fees too high' },
-  { key: 'REGISTERED_ELSEWHERE', label: 'Registered in another school' },
-  { key: 'LIVES_FAR_OR_MOVED', label: 'Lives far or moved' },
-  { key: 'CANNOT_SERVE', label: 'School cannot serve' },
-  { key: 'DO_NOT_CONTACT', label: 'Do not contact' },
-  { key: 'NO_RESPONSE_DEAD', label: 'No response (dead lead)' },
-  { key: 'INVALID_NUMBER', label: 'Invalid number' },
-  { key: 'NOT_A_LEAD', label: 'Not a lead' },
-  { key: 'NO_PHONE_NUMBER', label: 'No phone number' },
-  { key: 'DUPLICATE_OR_REPEAT', label: 'Duplicate or repeat' },
-];
+const GENERIC_FEEDBACK_ONLY = new Set([
+  'negative',
+  'invalid',
+  'closed',
+  'created',
+  'new',
+  'open',
+  'na',
+  'n/a',
+  'none',
+  '-',
+  '--',
+]);
 
-export const VALID_CLOSED_REASONS = CLOSED_REASON_DEFINITIONS.map((d) => d.key);
+export function normalizeClosedReasonLabel(raw: string): string {
+  let cleaned = (raw || '')
+    .replace(/\b\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4}\b/g, ' ')
+    .replace(/\([^)]*\)\s*$/g, ' ')
+    .replace(/^[|\-:\s.,]+|[|\-:\s.,]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (!cleaned) return '';
+
+  const lower = cleaned.toLowerCase();
+  if (/^not\s+in?t?e?r?e?s?t?e?d$/.test(lower)) return 'Not interested';
+  if (/^(invalid\s*(phone\s*)?(no\.?|number)|number\s*invalid)$/.test(lower)) return 'Invalid number';
+  if (/^(wrong\s*(phone\s*)?(no\.?|number))$/.test(lower)) return 'Wrong number';
+  if (/^(no\s*phone(\s*number)?|no\s*number|missing\s*(phone|number))$/.test(lower)) return 'No phone number';
+  if (/^(duplicate|dup|duplicate\s*(entry|lead)|repeat(\s*lead)?)$/.test(lower)) return 'Duplicate';
+  if (/^(not\s*a\s*lead|spam|test\s*lead)$/.test(lower)) return 'Not a lead';
+
+  if (cleaned.length > 60) {
+    cleaned = `${cleaned.slice(0, 57).trimEnd()}...`;
+  }
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+}
 
 export function classifyClosedReason(
   text: string,
   feedbackStatus: FeedbackStatus,
-  hasPhone = true
+  hasPhone = true,
+  sheetFeedback?: string | null
 ): ClosedReason | null {
   if (feedbackStatus !== 'NEGATIVE' && feedbackStatus !== 'INVALID_DUPLICATE') {
     return null;
   }
 
-  const lower = (text || '').toLowerCase();
-
-  if (/(fees?\s*too\s*high|high\s*fees?|too\s*expensive|expensive|budget|can'?t\s*afford|cannot\s*afford|tuition)/i.test(lower)) {
-    return 'FEES_TOO_HIGH';
-  }
-  if (/(another\s*school|other\s*school|registered\s*in\s*another|joined\s*another|already\s*joined|admitted\s*elsewhere|enrolled\s*elsewhere)/i.test(lower)) {
-    return 'REGISTERED_ELSEWHERE';
-  }
-  if (/(lives?\s*far|too\s*far|distance|far\s*away|relocat|moved\s*(away|out|to)?|shifted|transport)/i.test(lower)) {
-    return 'LIVES_FAR_OR_MOVED';
-  }
-  if (/(cannot\s*serve|can'?t\s*serve|seats?\s*full|no\s*seat|no\s*vacancy|not\s*eligible|age\s*criteria|grade\s*not\s*available)/i.test(lower)) {
-    return 'CANNOT_SERVE';
-  }
-  if (/(do\s*not\s*contact|don'?t\s*contact|do\s*not\s*call|don'?t\s*call|\bdnd\b|stop\s*(call|contact|messag)|blocked)/i.test(lower)) {
-    return 'DO_NOT_CONTACT';
-  }
-  if (/(no\s*phone(\s*number)?|no\s*number|missing\s*(phone|number)|without\s*phone)/i.test(lower) || !hasPhone) {
-    return 'NO_PHONE_NUMBER';
-  }
-  if (/(invalid\s*(phone\s*)?number|wrong\s*number|incorrect\s*number|not\s*in\s*service|out\s*of\s*service|does\s*not\s*exist|fake\s*number|number\s*invalid)/i.test(lower)) {
-    return 'INVALID_NUMBER';
-  }
-  if (/(duplicate|repeat|double\s*entry|already\s*exists|same\s*number)/i.test(lower)) {
-    return 'DUPLICATE_OR_REPEAT';
-  }
-  if (/(not\s*a\s*lead|test\s*lead|spam|mistake|accidentally|never\s*applied|did\s*not\s*apply|didn'?t\s*apply|no\s*kids|no\s*child)/i.test(lower)) {
-    return 'NOT_A_LEAD';
-  }
-  if (/(dead\s*lead|\bdead\b|no\s*response|never\s*responded|unresponsive)/i.test(lower)) {
-    return 'NO_RESPONSE_DEAD';
+  // 1. Prefer explicit deciding value from the Sheet's Feedback / Remarks / Status column
+  const fbTrimmed = (sheetFeedback || '').trim();
+  if (fbTrimmed && !GENERIC_FEEDBACK_ONLY.has(fbTrimmed.toLowerCase())) {
+    const fbLabel = normalizeClosedReasonLabel(fbTrimmed);
+    if (fbLabel) return fbLabel;
   }
 
-  return feedbackStatus === 'INVALID_DUPLICATE' ? 'DUPLICATE_OR_REPEAT' : 'NOT_INTERESTED';
+  // 2. Otherwise inspect the deciding follow-up note segment
+  const rawSegments = (text || '')
+    .split(/\s*\|\s*|\n+/)
+    .map((s) => normalizeClosedReasonLabel(s))
+    .filter((s) => s.length > 0 && !GENERIC_FEEDBACK_ONLY.has(s.toLowerCase()));
+  const decidingNote = rawSegments.length > 0 ? rawSegments[rawSegments.length - 1] : '';
+
+  if (!hasPhone && (!decidingNote || /missing\s*(phone|number|contact)|no\s*(phone|number)/i.test(decidingNote))) {
+    return 'No phone number';
+  }
+
+  if (decidingNote) {
+    return decidingNote;
+  }
+
+  if (!hasPhone) {
+    return 'No phone number';
+  }
+
+  return feedbackStatus === 'INVALID_DUPLICATE' ? 'Invalid / Duplicate' : 'Not interested';
 }
 
 export interface ParsedNote {
@@ -351,13 +367,14 @@ export function classifyLeadStatus(
   }
 
   // 1. Check for INVALID_DUPLICATE
+  const fallbackNoteText = allNotesText.length > 0 ? allNotesText[allNotesText.length - 1] : combinedContent;
   for (const kw of rules.invalidDuplicate) {
     if (combinedContent.includes(kw.toLowerCase())) {
       return {
         feedbackStatus: 'INVALID_DUPLICATE',
         pendingSubstatus: null,
         positiveSubstatus: null,
-        closedReason: classifyClosedReason(combinedContent, 'INVALID_DUPLICATE', hasPhone),
+        closedReason: classifyClosedReason(fallbackNoteText, 'INVALID_DUPLICATE', hasPhone, effectiveFeedback),
       };
     }
   }
@@ -369,7 +386,7 @@ export function classifyLeadStatus(
         feedbackStatus: 'NEGATIVE',
         pendingSubstatus: null,
         positiveSubstatus: null,
-        closedReason: classifyClosedReason(combinedContent, 'NEGATIVE', hasPhone),
+        closedReason: classifyClosedReason(fallbackNoteText, 'NEGATIVE', hasPhone, effectiveFeedback),
       };
     }
   }

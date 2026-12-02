@@ -1,13 +1,14 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { LeadRecord, LeadNote, CLOSED_REASON_OPTIONS, CLOSED_REASON_LABELS } from '../../types';
+import { LeadRecord, LeadNote } from '../../types';
 import { getLeadDetails, addLeadNote } from '../../lib/api';
 
 interface LeadDrawerProps {
   leadId: string | null;
   tenantId?: string;
   isSuperAdmin?: boolean;
+  existingClosedReasons?: string[];
   onClose: () => void;
   onLeadUpdated: () => void;
 }
@@ -27,7 +28,14 @@ const INTERNAL_AD_META_KEYS = new Set([
   'inbox url',
 ]);
 
-export default function LeadDrawer({ leadId, tenantId, isSuperAdmin = false, onClose, onLeadUpdated }: LeadDrawerProps) {
+export default function LeadDrawer({
+  leadId,
+  tenantId,
+  isSuperAdmin = false,
+  existingClosedReasons = [],
+  onClose,
+  onLeadUpdated,
+}: LeadDrawerProps) {
   const [lead, setLead] = useState<LeadRecord | null>(null);
   const [notes, setNotes] = useState<LeadNote[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -38,7 +46,7 @@ export default function LeadDrawer({ leadId, tenantId, isSuperAdmin = false, onC
   const [feedbackStatus, setFeedbackStatus] = useState<string>('PENDING');
   const [pendingSubstatus, setPendingSubstatus] = useState<string>('MSG_NO_REPLY');
   const [positiveSubstatus, setPositiveSubstatus] = useState<'INTERESTED' | 'CONVERTED'>('INTERESTED');
-  const [closedReason, setClosedReason] = useState<string>('NOT_INTERESTED');
+  const [closedReason, setClosedReason] = useState<string>('');
   const [noteText, setNoteText] = useState<string>('');
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -60,10 +68,7 @@ export default function LeadDrawer({ leadId, tenantId, isSuperAdmin = false, onC
         setFeedbackStatus(data.lead.feedback_status || 'PENDING');
         setPendingSubstatus(data.lead.pending_substatus || 'MSG_NO_REPLY');
         setPositiveSubstatus(data.lead.positive_substatus === 'CONVERTED' ? 'CONVERTED' : 'INTERESTED');
-        setClosedReason(
-          data.lead.closed_reason ||
-            (data.lead.feedback_status === 'INVALID_DUPLICATE' ? 'DUPLICATE_OR_REPEAT' : 'NOT_INTERESTED')
-        );
+        setClosedReason(data.lead.closed_reason || '');
         // Default next stage = highest stage + 1 (max 5)
         const maxStage = (data.notes || []).reduce((max, n) => Math.max(max, n.stage), 0);
         setStage(Math.min(5, Math.max(1, maxStage + 1)));
@@ -138,7 +143,7 @@ export default function LeadDrawer({ leadId, tenantId, isSuperAdmin = false, onC
       case 'NEGATIVE':
         return (
           <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-rose-50 text-rose-700 border border-rose-200">
-            Negative{reason && CLOSED_REASON_LABELS[reason] ? ` · ${CLOSED_REASON_LABELS[reason]}` : ''}
+            Negative{reason ? ` · ${reason}` : ''}
           </span>
         );
       case 'NOT_CONTACTED':
@@ -146,7 +151,7 @@ export default function LeadDrawer({ leadId, tenantId, isSuperAdmin = false, onC
       case 'INVALID_DUPLICATE':
         return (
           <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-purple-50 text-purple-700 border border-purple-200">
-            Invalid / Dup{reason && CLOSED_REASON_LABELS[reason] ? ` · ${CLOSED_REASON_LABELS[reason]}` : ''}
+            Invalid / Dup{reason ? ` · ${reason}` : ''}
           </span>
         );
       default:
@@ -432,19 +437,23 @@ export default function LeadDrawer({ leadId, tenantId, isSuperAdmin = false, onC
                     {(feedbackStatus === 'NEGATIVE' || feedbackStatus === 'INVALID_DUPLICATE') && (
                       <div>
                         <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          Reason for Closed Lead
+                          Reason for Closed Lead <span className="text-slate-400 font-normal">(optional, or inferred from note)</span>
                         </label>
-                        <select
+                        <input
+                          type="text"
+                          list="closed-reason-suggestions"
                           value={closedReason}
                           onChange={(e) => setClosedReason(e.target.value)}
+                          placeholder="e.g. Not interested, Wrong number, Fees issue..."
                           className="w-full text-xs rounded-lg border border-rose-300 py-1.5 px-2.5 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-rose-500"
-                        >
-                          {CLOSED_REASON_OPTIONS.map((opt) => (
-                            <option key={opt.key} value={opt.key}>
-                              {opt.label}
-                            </option>
-                          ))}
-                        </select>
+                        />
+                        {existingClosedReasons.length > 0 && (
+                          <datalist id="closed-reason-suggestions">
+                            {existingClosedReasons.map((r) => (
+                              <option key={r} value={r} />
+                            ))}
+                          </datalist>
+                        )}
                       </div>
                     )}
 

@@ -2,7 +2,7 @@ import { Router, Request, Response } from 'express';
 import { query } from '../db/index.js';
 import { dashboardCache } from '../services/dashboardCache.js';
 import { writeBackNoteToSheet } from '../services/writebackService.js';
-import { VALID_CLOSED_REASONS, classifyClosedReason } from '../services/sheetParser.js';
+import { normalizeClosedReasonLabel, classifyClosedReason } from '../services/sheetParser.js';
 
 export const leadRouter = Router();
 
@@ -111,20 +111,13 @@ leadRouter.get('/', async (req: Request, res: Response): Promise<void> => {
     }
 
     // Filter by Closed Lead Reason (Negative / Invalid-Duplicate)
-    if (closedReason && typeof closedReason === 'string') {
-      const upperClosed = closedReason.toUpperCase();
-      if (VALID_CLOSED_REASONS.includes(upperClosed as any)) {
-        conditions.push(`l.feedback_status IN ('NEGATIVE', 'INVALID_DUPLICATE')`);
-        if (upperClosed === 'NOT_INTERESTED') {
-          conditions.push(`(l.closed_reason = 'NOT_INTERESTED' OR (l.feedback_status = 'NEGATIVE' AND l.closed_reason IS NULL))`);
-        } else if (upperClosed === 'DUPLICATE_OR_REPEAT') {
-          conditions.push(`(l.closed_reason = 'DUPLICATE_OR_REPEAT' OR (l.feedback_status = 'INVALID_DUPLICATE' AND l.closed_reason IS NULL))`);
-        } else {
-          conditions.push(`l.closed_reason = $${valIdx}`);
-          values.push(upperClosed);
-          valIdx++;
-        }
-      }
+    if (closedReason && typeof closedReason === 'string' && closedReason.trim().length > 0 && closedReason.toUpperCase() !== 'ALL') {
+      conditions.push(`l.feedback_status IN ('NEGATIVE', 'INVALID_DUPLICATE')`);
+      conditions.push(
+        `LOWER(COALESCE(NULLIF(TRIM(l.closed_reason), ''), CASE WHEN l.feedback_status = 'INVALID_DUPLICATE' THEN 'Invalid / Duplicate' ELSE 'Not interested' END)) = LOWER($${valIdx})`
+      );
+      values.push(closedReason.trim().slice(0, 120));
+      valIdx++;
     }
 
     // Filter by Grade
@@ -383,11 +376,6 @@ leadRouter.post('/:id/notes', async (req: Request, res: Response): Promise<void>
       return;
     }
 
-    if (closedReason && !VALID_CLOSED_REASONS.includes(closedReason.toUpperCase())) {
-      res.status(400).json({ error: `Invalid closedReason. Allowed: ${VALID_CLOSED_REASONS.join(', ')}` });
-      return;
-    }
-
     // Verify lead exists and belongs to tenant
     const leadCheck = await query(
       `SELECT id, first_contact_at, feedback_status, pending_substatus, positive_substatus, closed_reason, phone_raw, phone_normalized FROM leads WHERE id = $1 AND tenant_id = $2`,
@@ -422,14 +410,15 @@ leadRouter.post('/:id/notes', async (req: Request, res: Response): Promise<void>
     }
 
     if (newStatus === 'NEGATIVE' || newStatus === 'INVALID_DUPLICATE') {
-      newClosedReason = closedReason
-        ? closedReason.toUpperCase()
-        : (existingLead.closed_reason ||
-            classifyClosedReason(
-              noteText.trim(),
-              newStatus,
-              Boolean(existingLead.phone_normalized || existingLead.phone_raw)
-            ));
+      const providedReason = typeof closedReason === 'string' && closedReason.trim() ? normalizeClosedReasonLabel(closedReason) : '';
+      newClosedReason =
+        providedReason ||
+        existingLead.closed_reason ||
+        classifyClosedReason(
+          noteText.trim(),
+          newStatus,
+          Boolean(existingLead.phone_normalized || existingLead.phone_raw)
+        );
     } else {
       newClosedReason = null;
     }
@@ -506,11 +495,6 @@ leadRouter.patch('/:id/status', async (req: Request, res: Response): Promise<voi
       return;
     }
 
-    if (closedReason && !VALID_CLOSED_REASONS.includes(closedReason.toUpperCase())) {
-      res.status(400).json({ error: `Invalid closedReason. Allowed: ${VALID_CLOSED_REASONS.join(', ')}` });
-      return;
-    }
-
     const newStatus = feedbackStatus.toUpperCase();
     let newSubstatus: string | null = null;
     let newPositiveSubstatus: string | null = null;
@@ -522,11 +506,9 @@ leadRouter.patch('/:id/status', async (req: Request, res: Response): Promise<voi
       newPositiveSubstatus = positiveSubstatus ? positiveSubstatus.toUpperCase() : 'INTERESTED';
     }
     if (newStatus === 'NEGATIVE' || newStatus === 'INVALID_DUPLICATE') {
-      newClosedReason = closedReason
-        ? closedReason.toUpperCase()
-        : newStatus === 'INVALID_DUPLICATE'
-        ? 'DUPLICATE_OR_REPEAT'
-        : 'NOT_INTERESTED';
+      const providedReason = typeof closedReason === 'string' && closedReason.trim() ? normalizeClosedReasonLabel(closedReason) : '';
+      newClosedReason =
+        providedReason || (newStatus === 'INVALID_DUPLICATE' ? 'Invalid / Duplicate' : 'Not interested');
     }
 
     const updateRes = await query(
