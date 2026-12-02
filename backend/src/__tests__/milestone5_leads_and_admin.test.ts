@@ -272,6 +272,56 @@ describe('Milestone 5 — Lead Management, Write-Back & School Admin APIs', () =
       expect(res.body.lead.feedback_status).toBe('PENDING');
       expect(res.body.lead.pending_substatus).toBe('CALLED_NO_ANSWER');
     });
+
+    it('updates POSITIVE lead positive_substatus to CONVERTED', async () => {
+      (db.query as any).mockImplementation((sql: string, params: any[]) => {
+        if (sql.includes('UPDATE leads')) {
+          expect(params[0]).toBe('POSITIVE');
+          expect(params[4]).toBe('CONVERTED');
+          return Promise.resolve({
+            rows: [{ id: 'lead-1', feedback_status: 'POSITIVE', pending_substatus: null, positive_substatus: 'CONVERTED' }],
+          });
+        }
+        return Promise.resolve({ rows: [] });
+      });
+
+      const res = await request(app)
+        .patch('/api/leads/lead-1/status')
+        .set('Cookie', `token=${counselorToken}`)
+        .send({
+          feedbackStatus: 'POSITIVE',
+          positiveSubstatus: 'CONVERTED',
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.body.lead.feedback_status).toBe('POSITIVE');
+      expect(res.body.lead.positive_substatus).toBe('CONVERTED');
+    });
+
+    it('updates NEGATIVE lead with explicit closedReason', async () => {
+      (db.query as any).mockImplementation((sql: string, params: any[]) => {
+        if (sql.includes('UPDATE leads')) {
+          expect(params[0]).toBe('NEGATIVE');
+          expect(params[5]).toBe('FEES_TOO_HIGH');
+          return Promise.resolve({
+            rows: [{ id: 'lead-1', feedback_status: 'NEGATIVE', closed_reason: 'FEES_TOO_HIGH' }],
+          });
+        }
+        return Promise.resolve({ rows: [] });
+      });
+
+      const res = await request(app)
+        .patch('/api/leads/lead-1/status')
+        .set('Cookie', `token=${counselorToken}`)
+        .send({
+          feedbackStatus: 'NEGATIVE',
+          closedReason: 'FEES_TOO_HIGH',
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.body.lead.feedback_status).toBe('NEGATIVE');
+      expect(res.body.lead.closed_reason).toBe('FEES_TOO_HIGH');
+    });
   });
 
   describe('4. School Admin Only Endpoints (RBAC & Counselor Management)', () => {

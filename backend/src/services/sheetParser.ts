@@ -1,4 +1,65 @@
-import { FeedbackStatus, PendingSubstatus } from '../types/index.js';
+import { FeedbackStatus, PendingSubstatus, PositiveSubstatus, ClosedReason } from '../types/index.js';
+
+export const CLOSED_REASON_DEFINITIONS: Array<{ key: ClosedReason; label: string }> = [
+  { key: 'NOT_INTERESTED', label: 'Not interested' },
+  { key: 'FEES_TOO_HIGH', label: 'Fees too high' },
+  { key: 'REGISTERED_ELSEWHERE', label: 'Registered in another school' },
+  { key: 'LIVES_FAR_OR_MOVED', label: 'Lives far or moved' },
+  { key: 'CANNOT_SERVE', label: 'School cannot serve' },
+  { key: 'DO_NOT_CONTACT', label: 'Do not contact' },
+  { key: 'NO_RESPONSE_DEAD', label: 'No response (dead lead)' },
+  { key: 'INVALID_NUMBER', label: 'Invalid number' },
+  { key: 'NOT_A_LEAD', label: 'Not a lead' },
+  { key: 'NO_PHONE_NUMBER', label: 'No phone number' },
+  { key: 'DUPLICATE_OR_REPEAT', label: 'Duplicate or repeat' },
+];
+
+export const VALID_CLOSED_REASONS = CLOSED_REASON_DEFINITIONS.map((d) => d.key);
+
+export function classifyClosedReason(
+  text: string,
+  feedbackStatus: FeedbackStatus,
+  hasPhone = true
+): ClosedReason | null {
+  if (feedbackStatus !== 'NEGATIVE' && feedbackStatus !== 'INVALID_DUPLICATE') {
+    return null;
+  }
+
+  const lower = (text || '').toLowerCase();
+
+  if (/(fees?\s*too\s*high|high\s*fees?|too\s*expensive|expensive|budget|can'?t\s*afford|cannot\s*afford|tuition)/i.test(lower)) {
+    return 'FEES_TOO_HIGH';
+  }
+  if (/(another\s*school|other\s*school|registered\s*in\s*another|joined\s*another|already\s*joined|admitted\s*elsewhere|enrolled\s*elsewhere)/i.test(lower)) {
+    return 'REGISTERED_ELSEWHERE';
+  }
+  if (/(lives?\s*far|too\s*far|distance|far\s*away|relocat|moved\s*(away|out|to)?|shifted|transport)/i.test(lower)) {
+    return 'LIVES_FAR_OR_MOVED';
+  }
+  if (/(cannot\s*serve|can'?t\s*serve|seats?\s*full|no\s*seat|no\s*vacancy|not\s*eligible|age\s*criteria|grade\s*not\s*available)/i.test(lower)) {
+    return 'CANNOT_SERVE';
+  }
+  if (/(do\s*not\s*contact|don'?t\s*contact|do\s*not\s*call|don'?t\s*call|\bdnd\b|stop\s*(call|contact|messag)|blocked)/i.test(lower)) {
+    return 'DO_NOT_CONTACT';
+  }
+  if (/(no\s*phone(\s*number)?|no\s*number|missing\s*(phone|number)|without\s*phone)/i.test(lower) || !hasPhone) {
+    return 'NO_PHONE_NUMBER';
+  }
+  if (/(invalid\s*(phone\s*)?number|wrong\s*number|incorrect\s*number|not\s*in\s*service|out\s*of\s*service|does\s*not\s*exist|fake\s*number|number\s*invalid)/i.test(lower)) {
+    return 'INVALID_NUMBER';
+  }
+  if (/(duplicate|repeat|double\s*entry|already\s*exists|same\s*number)/i.test(lower)) {
+    return 'DUPLICATE_OR_REPEAT';
+  }
+  if (/(not\s*a\s*lead|test\s*lead|spam|mistake|accidentally|never\s*applied|did\s*not\s*apply|didn'?t\s*apply|no\s*kids|no\s*child)/i.test(lower)) {
+    return 'NOT_A_LEAD';
+  }
+  if (/(dead\s*lead|\bdead\b|no\s*response|never\s*responded|unresponsive)/i.test(lower)) {
+    return 'NO_RESPONSE_DEAD';
+  }
+
+  return feedbackStatus === 'INVALID_DUPLICATE' ? 'DUPLICATE_OR_REPEAT' : 'NOT_INTERESTED';
+}
 
 export interface ParsedNote {
   noteText: string;
@@ -9,6 +70,7 @@ export interface ParsedNote {
 
 export interface KeywordRules {
   positive?: string[];
+  positiveConverted?: string[];
   negative?: string[];
   invalidDuplicate?: string[];
   msgNoReply?: string[];
@@ -16,7 +78,25 @@ export interface KeywordRules {
   answeredNoDecision?: string[];
 }
 
-export const DEFAULT_KEYWORD_RULES: Required<KeywordRules> = {
+export const DEFAULT_CONVERTED_KEYWORDS: string[] = [
+  'converted',
+  'enrolled',
+  'enroled',
+  'admitted',
+  'admission done',
+  'admission completed',
+  'admission confirmed',
+  'completed admission',
+  'fee paid',
+  'fees paid',
+  'paid',
+  'joined',
+  'seat booked',
+  'confirmed',
+  'registered',
+];
+
+export const DEFAULT_KEYWORD_RULES: Required<Omit<KeywordRules, 'positiveConverted'>> = {
   positive: [
     'interested',
     'inerested',
@@ -35,14 +115,39 @@ export const DEFAULT_KEYWORD_RULES: Required<KeywordRules> = {
     'no kids in the family',
     'dead lead',
     'dead',
-    'wrong number',
     'cancelled',
     'canceled',
     'negative',
     'reject',
     'declined',
+    'fees too high',
+    'too expensive',
+    'high fees',
+    'registered in another',
+    'another school',
+    'other school',
+    'lives far',
+    'too far',
+    'moved away',
+    'relocated',
+    'cannot serve',
+    "can't serve",
+    'do not contact',
+    'do not call',
+    "don't call",
+    'no response',
   ],
-  invalidDuplicate: ['duplicate', 'invalid', 'repeat', 'test lead'],
+  invalidDuplicate: [
+    'duplicate',
+    'invalid number',
+    'wrong number',
+    'not a lead',
+    'no phone',
+    'missing number',
+    'invalid',
+    'repeat',
+    'test lead',
+  ],
   msgNoReply: [
     'no feedback from whatsapp',
     'sent a reminder',
@@ -57,6 +162,10 @@ export const DEFAULT_KEYWORD_RULES: Required<KeywordRules> = {
     "didn't answer",
     'not answering',
     'incoming not available',
+    'voice mail',
+    'voicemail',
+    'out of station',
+    'not reachable',
     'busy',
     'phone closed',
     'not connecting',
@@ -209,10 +318,17 @@ export function parseFollowUpCell(cellContent: string | null | undefined, stage:
 export function classifyLeadStatus(
   sheetFeedback: string | null | undefined,
   allNotesText: string[],
-  customRules?: KeywordRules | null
-): { feedbackStatus: FeedbackStatus; pendingSubstatus: PendingSubstatus | null } {
+  customRules?: KeywordRules | null,
+  hasPhone = true
+): {
+  feedbackStatus: FeedbackStatus;
+  pendingSubstatus: PendingSubstatus | null;
+  positiveSubstatus: PositiveSubstatus | null;
+  closedReason: ClosedReason | null;
+} {
   const rules = {
     positive: [...(customRules?.positive || []), ...DEFAULT_KEYWORD_RULES.positive],
+    positiveConverted: [...(customRules?.positiveConverted || []), ...DEFAULT_CONVERTED_KEYWORDS],
     negative: [...(customRules?.negative || []), ...DEFAULT_KEYWORD_RULES.negative],
     invalidDuplicate: [...(customRules?.invalidDuplicate || []), ...DEFAULT_KEYWORD_RULES.invalidDuplicate],
     msgNoReply: [...(customRules?.msgNoReply || []), ...DEFAULT_KEYWORD_RULES.msgNoReply],
@@ -224,31 +340,50 @@ export function classifyLeadStatus(
   const NEUTRAL_FEEDBACK_TOKENS = new Set(['created', 'new', 'open', 'na', 'n/a', 'none', '-', '--']);
   const effectiveFeedback = NEUTRAL_FEEDBACK_TOKENS.has(rawFbClean.toLowerCase()) ? '' : rawFbClean;
 
-  const combinedContent = [effectiveFeedback, ...allNotesText].join(' ').toLowerCase();
+  const combinedContent = [effectiveFeedback, ...allNotesText]
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
 
   // If no meaningful feedback and zero notes -> NOT_CONTACTED
   if (!combinedContent.trim()) {
-    return { feedbackStatus: 'NOT_CONTACTED', pendingSubstatus: null };
+    return { feedbackStatus: 'NOT_CONTACTED', pendingSubstatus: null, positiveSubstatus: null, closedReason: null };
   }
 
   // 1. Check for INVALID_DUPLICATE
   for (const kw of rules.invalidDuplicate) {
     if (combinedContent.includes(kw.toLowerCase())) {
-      return { feedbackStatus: 'INVALID_DUPLICATE', pendingSubstatus: null };
+      return {
+        feedbackStatus: 'INVALID_DUPLICATE',
+        pendingSubstatus: null,
+        positiveSubstatus: null,
+        closedReason: classifyClosedReason(combinedContent, 'INVALID_DUPLICATE', hasPhone),
+      };
     }
   }
 
   // 2. Check for NEGATIVE (Negative check before positive to avoid "not interested" matching "interested")
   for (const kw of rules.negative) {
     if (combinedContent.includes(kw.toLowerCase())) {
-      return { feedbackStatus: 'NEGATIVE', pendingSubstatus: null };
+      return {
+        feedbackStatus: 'NEGATIVE',
+        pendingSubstatus: null,
+        positiveSubstatus: null,
+        closedReason: classifyClosedReason(combinedContent, 'NEGATIVE', hasPhone),
+      };
     }
   }
 
-  // 3. Check for POSITIVE
+  // 3. Check for POSITIVE (distinguishing Converted vs Interested)
+  for (const kw of rules.positiveConverted) {
+    if (combinedContent.includes(kw.toLowerCase())) {
+      return { feedbackStatus: 'POSITIVE', pendingSubstatus: null, positiveSubstatus: 'CONVERTED', closedReason: null };
+    }
+  }
+
   for (const kw of rules.positive) {
     if (combinedContent.includes(kw.toLowerCase())) {
-      return { feedbackStatus: 'POSITIVE', pendingSubstatus: null };
+      return { feedbackStatus: 'POSITIVE', pendingSubstatus: null, positiveSubstatus: 'INTERESTED', closedReason: null };
     }
   }
 
@@ -281,6 +416,6 @@ export function classifyLeadStatus(
     }
   }
 
-  return { feedbackStatus: 'PENDING', pendingSubstatus: substatus };
+  return { feedbackStatus: 'PENDING', pendingSubstatus: substatus, positiveSubstatus: null, closedReason: null };
 }
 

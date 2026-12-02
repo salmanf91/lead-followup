@@ -188,6 +188,29 @@ export async function impersonateTenant(tenantId: string): Promise<{ success: bo
   return data;
 }
 
+export async function getSuperAdminDailyLeads(params?: {
+  tenantId?: string;
+  days?: number;
+}): Promise<{
+  totalLeads: number;
+  datedLeadsCount: number;
+  unclearDateCount: number;
+  series: Array<{ date: string; count: number }>;
+}> {
+  const query = new URLSearchParams();
+  if (params?.tenantId) query.set('tenantId', params.tenantId);
+  if (params?.days) query.set('days', params.days.toString());
+  const qs = query.toString() ? `?${query.toString()}` : '';
+  const res = await fetch(`${API_BASE}/super-admin/analytics/daily-leads${qs}`, {
+    credentials: 'include',
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error || 'Failed to load daily leads analytics');
+  }
+  return res.json();
+}
+
 export async function getServiceAccountInfo(): Promise<{ serviceAccountEmail: string; isConfigured: boolean }> {
   const res = await fetch(`${API_BASE}/super-admin/service-account`, {
     credentials: 'include',
@@ -260,6 +283,8 @@ export async function getLeads(params: {
   campaignId?: string;
   status?: string;
   pendingSubstatus?: string;
+  positiveSubstatus?: string;
+  closedReason?: string;
   grade?: string;
   coldOnly?: boolean;
   search?: string;
@@ -273,6 +298,8 @@ export async function getLeads(params: {
   if (params.campaignId && params.campaignId !== 'ALL') query.set('campaignId', params.campaignId);
   if (params.status && params.status !== 'ALL') query.set('status', params.status);
   if (params.pendingSubstatus) query.set('pendingSubstatus', params.pendingSubstatus);
+  if (params.positiveSubstatus && params.positiveSubstatus !== 'ALL') query.set('positiveSubstatus', params.positiveSubstatus);
+  if (params.closedReason && params.closedReason !== 'ALL') query.set('closedReason', params.closedReason);
   if (params.grade && params.grade !== 'ALL') query.set('grade', params.grade);
   if (params.coldOnly) query.set('coldOnly', 'true');
   if (params.search) query.set('search', params.search);
@@ -332,6 +359,8 @@ export async function addLeadNote(
     noteText: string;
     feedbackStatus?: string;
     pendingSubstatus?: string;
+    positiveSubstatus?: string;
+    closedReason?: string;
     tenantId?: string;
   }
 ): Promise<{ success: boolean; note: import('../types').LeadNote; lead: import('../types').LeadRecord }> {
@@ -353,6 +382,8 @@ export async function updateLeadStatus(
   payload: {
     feedbackStatus: string;
     pendingSubstatus?: string;
+    positiveSubstatus?: string;
+    closedReason?: string;
     tenantId?: string;
   }
 ): Promise<{ success: boolean; lead: import('../types').LeadRecord }> {

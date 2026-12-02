@@ -2,11 +2,13 @@ import { Router, Request, Response } from 'express';
 import { query } from '../db/index.js';
 import { dashboardCache } from '../services/dashboardCache.js';
 import { writeBackNoteToSheet } from '../services/writebackService.js';
+import { VALID_CLOSED_REASONS, classifyClosedReason } from '../services/sheetParser.js';
 
 export const leadRouter = Router();
 
 const VALID_FEEDBACK_STATUSES = ['POSITIVE', 'PENDING', 'NEGATIVE', 'NOT_CONTACTED', 'INVALID_DUPLICATE'];
 const VALID_PENDING_SUBSTATUSES = ['MSG_NO_REPLY', 'CALLED_NO_ANSWER', 'ANSWERED_NO_DECISION', 'OTHER'];
+const VALID_POSITIVE_SUBSTATUSES = ['INTERESTED', 'CONVERTED'];
 const VALID_SORT_COLUMNS: Record<string, string> = {
   lead_date: 'l.lead_date',
   last_updated_at: 'l.last_updated_at',
@@ -37,6 +39,8 @@ leadRouter.get('/', async (req: Request, res: Response): Promise<void> => {
       campaignId,
       status,
       pendingSubstatus,
+      positiveSubstatus,
+      closedReason,
       grade,
       coldOnly,
       search,
@@ -66,6 +70,14 @@ leadRouter.get('/', async (req: Request, res: Response): Promise<void> => {
       const upperStatus = status.toUpperCase();
       if (upperStatus === 'OPEN') {
         conditions.push(`l.feedback_status NOT IN ('NEGATIVE', 'INVALID_DUPLICATE')`);
+      } else if (upperStatus === 'FOLLOWED') {
+        conditions.push(
+          `(l.feedback_status <> 'NOT_CONTACTED' OR EXISTS (SELECT 1 FROM follow_up_notes fn WHERE fn.lead_id = l.id AND fn.stage >= 1))`
+        );
+      } else if (upperStatus === 'REMAINING') {
+        conditions.push(
+          `(l.feedback_status = 'NOT_CONTACTED' AND NOT EXISTS (SELECT 1 FROM follow_up_notes fn WHERE fn.lead_id = l.id AND fn.stage >= 1))`
+        );
       } else if (VALID_FEEDBACK_STATUSES.includes(upperStatus)) {
         conditions.push(`l.feedback_status = $${valIdx}`);
         values.push(upperStatus);
@@ -80,6 +92,38 @@ leadRouter.get('/', async (req: Request, res: Response): Promise<void> => {
         conditions.push(`l.pending_substatus = $${valIdx}`);
         values.push(upperSub);
         valIdx++;
+      }
+    }
+
+    // Filter by Positive Sub-status (Interested vs Converted)
+    if (positiveSubstatus && typeof positiveSubstatus === 'string') {
+      const upperPosSub = positiveSubstatus.toUpperCase();
+      if (VALID_POSITIVE_SUBSTATUSES.includes(upperPosSub)) {
+        conditions.push(`l.feedback_status = 'POSITIVE'`);
+        if (upperPosSub === 'INTERESTED') {
+          conditions.push(`COALESCE(l.positive_substatus::text, 'INTERESTED') = 'INTERESTED'`);
+        } else {
+          conditions.push(`l.positive_substatus = $${valIdx}`);
+          values.push(upperPosSub);
+          valIdx++;
+        }
+      }
+    }
+
+    // Filter by Closed Lead Reason (Negative / Invalid-Duplicate)
+    if (closedReason && typeof closedReason === 'string') {
+      const upperClosed = closedReason.toUpperCase();
+      if (VALID_CLOSED_REASONS.includes(upperClosed as any)) {
+        conditions.push(`l.feedback_status IN ('NEGATIVE', 'INVALID_DUPLICATE')`);
+        if (upperClosed === 'NOT_INTERESTED') {
+          conditions.push(`(l.closed_reason = 'NOT_INTERESTED' OR (l.feedback_status = 'NEGATIVE' AND l.closed_reason IS NULL))`);
+        } else if (upperClosed === 'DUPLICATE_OR_REPEAT') {
+          conditions.push(`(l.closed_reason = 'DUPLICATE_OR_REPEAT' OR (l.feedback_status = 'INVALID_DUPLICATE' AND l.closed_reason IS NULL))`);
+        } else {
+          conditions.push(`l.closed_reason = $${valIdx}`);
+          values.push(upperClosed);
+          valIdx++;
+        }
       }
     }
 
@@ -140,6 +184,8 @@ leadRouter.get('/', async (req: Request, res: Response): Promise<void> => {
         l.custom_fields,
         l.feedback_status,
         l.pending_substatus,
+        l.positive_substatus,
+        l.closed_reason,
         l.is_duplicate,
         l.lead_date,
         l.first_contact_at,
@@ -254,6 +300,8 @@ leadRouter.get('/:id', async (req: Request, res: Response): Promise<void> => {
         l.custom_fields,
         l.feedback_status,
         l.pending_substatus,
+        l.positive_substatus,
+        l.closed_reason,
         l.is_duplicate,
         l.lead_date,
         l.first_contact_at,
@@ -308,7 +356,7 @@ leadRouter.post('/:id/notes', async (req: Request, res: Response): Promise<void>
     }
 
     const { id } = req.params;
-    const { stage, noteText, feedbackStatus, pendingSubstatus } = req.body;
+    const { stage, noteText, feedbackStatus, pendingSubstatus, positiveSubstatus, closedReason } = req.body;
 
     if (!stage || typeof stage !== 'number' || stage < 1) {
       res.status(400).json({ error: 'Stage number is required and must be >= 1' });
@@ -330,9 +378,19 @@ leadRouter.post('/:id/notes', async (req: Request, res: Response): Promise<void>
       return;
     }
 
+    if (positiveSubstatus && !VALID_POSITIVE_SUBSTATUSES.includes(positiveSubstatus.toUpperCase())) {
+      res.status(400).json({ error: `Invalid positiveSubstatus. Allowed: ${VALID_POSITIVE_SUBSTATUSES.join(', ')}` });
+      return;
+    }
+
+    if (closedReason && !VALID_CLOSED_REASONS.includes(closedReason.toUpperCase())) {
+      res.status(400).json({ error: `Invalid closedReason. Allowed: ${VALID_CLOSED_REASONS.join(', ')}` });
+      return;
+    }
+
     // Verify lead exists and belongs to tenant
     const leadCheck = await query(
-      `SELECT id, first_contact_at, feedback_status, pending_substatus FROM leads WHERE id = $1 AND tenant_id = $2`,
+      `SELECT id, first_contact_at, feedback_status, pending_substatus, positive_substatus, closed_reason, phone_raw, phone_normalized FROM leads WHERE id = $1 AND tenant_id = $2`,
       [id, targetTenantId]
     );
 
@@ -346,11 +404,34 @@ leadRouter.post('/:id/notes', async (req: Request, res: Response): Promise<void>
     // Determine status updates
     const newStatus = feedbackStatus ? feedbackStatus.toUpperCase() : existingLead.feedback_status;
     let newSubstatus = existingLead.pending_substatus;
+    let newPositiveSubstatus = existingLead.positive_substatus;
+    let newClosedReason = existingLead.closed_reason;
 
     if (newStatus === 'PENDING') {
       newSubstatus = pendingSubstatus ? pendingSubstatus.toUpperCase() : (existingLead.pending_substatus || 'OTHER');
     } else {
       newSubstatus = null;
+    }
+
+    if (newStatus === 'POSITIVE') {
+      newPositiveSubstatus = positiveSubstatus
+        ? positiveSubstatus.toUpperCase()
+        : (existingLead.positive_substatus || 'INTERESTED');
+    } else {
+      newPositiveSubstatus = null;
+    }
+
+    if (newStatus === 'NEGATIVE' || newStatus === 'INVALID_DUPLICATE') {
+      newClosedReason = closedReason
+        ? closedReason.toUpperCase()
+        : (existingLead.closed_reason ||
+            classifyClosedReason(
+              noteText.trim(),
+              newStatus,
+              Boolean(existingLead.phone_normalized || existingLead.phone_raw)
+            ));
+    } else {
+      newClosedReason = null;
     }
 
     // Insert follow_up_note
@@ -367,12 +448,14 @@ leadRouter.post('/:id/notes', async (req: Request, res: Response): Promise<void>
        SET 
          feedback_status = $1,
          pending_substatus = $2,
+         positive_substatus = $5,
+         closed_reason = $6,
          first_contact_at = COALESCE(first_contact_at, NOW()),
          last_updated_at = NOW(),
          status_updated_by_app = true
        WHERE id = $3 AND tenant_id = $4
        RETURNING *`,
-      [newStatus, newSubstatus, id, targetTenantId]
+      [newStatus, newSubstatus, id, targetTenantId, newPositiveSubstatus, newClosedReason]
     );
 
     // Invalidate in-memory KPI LRU cache
@@ -411,17 +494,39 @@ leadRouter.patch('/:id/status', async (req: Request, res: Response): Promise<voi
     }
 
     const { id } = req.params;
-    const { feedbackStatus, pendingSubstatus } = req.body;
+    const { feedbackStatus, pendingSubstatus, positiveSubstatus, closedReason } = req.body;
 
     if (!feedbackStatus || !VALID_FEEDBACK_STATUSES.includes(feedbackStatus.toUpperCase())) {
       res.status(400).json({ error: `Valid feedbackStatus is required (${VALID_FEEDBACK_STATUSES.join(', ')})` });
       return;
     }
 
+    if (positiveSubstatus && !VALID_POSITIVE_SUBSTATUSES.includes(positiveSubstatus.toUpperCase())) {
+      res.status(400).json({ error: `Invalid positiveSubstatus. Allowed: ${VALID_POSITIVE_SUBSTATUSES.join(', ')}` });
+      return;
+    }
+
+    if (closedReason && !VALID_CLOSED_REASONS.includes(closedReason.toUpperCase())) {
+      res.status(400).json({ error: `Invalid closedReason. Allowed: ${VALID_CLOSED_REASONS.join(', ')}` });
+      return;
+    }
+
     const newStatus = feedbackStatus.toUpperCase();
     let newSubstatus: string | null = null;
+    let newPositiveSubstatus: string | null = null;
+    let newClosedReason: string | null = null;
     if (newStatus === 'PENDING') {
       newSubstatus = pendingSubstatus ? pendingSubstatus.toUpperCase() : 'OTHER';
+    }
+    if (newStatus === 'POSITIVE') {
+      newPositiveSubstatus = positiveSubstatus ? positiveSubstatus.toUpperCase() : 'INTERESTED';
+    }
+    if (newStatus === 'NEGATIVE' || newStatus === 'INVALID_DUPLICATE') {
+      newClosedReason = closedReason
+        ? closedReason.toUpperCase()
+        : newStatus === 'INVALID_DUPLICATE'
+        ? 'DUPLICATE_OR_REPEAT'
+        : 'NOT_INTERESTED';
     }
 
     const updateRes = await query(
@@ -429,12 +534,14 @@ leadRouter.patch('/:id/status', async (req: Request, res: Response): Promise<voi
        SET 
          feedback_status = $1,
          pending_substatus = $2,
+         positive_substatus = $5,
+         closed_reason = $6,
          first_contact_at = COALESCE(first_contact_at, CASE WHEN $1 <> 'NOT_CONTACTED' THEN NOW() ELSE NULL END),
          last_updated_at = NOW(),
          status_updated_by_app = true
        WHERE id = $3 AND tenant_id = $4
        RETURNING *`,
-      [newStatus, newSubstatus, id, targetTenantId]
+      [newStatus, newSubstatus, id, targetTenantId, newPositiveSubstatus, newClosedReason]
     );
 
     if (!updateRes.rows.length) {

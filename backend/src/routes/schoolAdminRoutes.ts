@@ -495,7 +495,7 @@ schoolAdminRouter.post('/leads/import-csv', async (req: Request, res: Response):
         .filter((f): f is string => typeof f === 'string' && f.trim().length > 0 && f.trim() !== '-' && f.trim() !== '--')
         .map((f) => f.trim());
 
-      const classified = classifyLeadStatus(rawFeedback, followups, {});
+      const classified = classifyLeadStatus(rawFeedback, followups, {}, Boolean(phoneNorm || rawPhone));
 
       // Preserve any extra fields from the CSV row into custom_fields
       const coreKeys = new Set([
@@ -516,9 +516,9 @@ schoolAdminRouter.post('/leads/import-csv', async (req: Request, res: Response):
         `INSERT INTO leads (
            tenant_id, campaign_id, parent_name, phone_raw, phone_normalized,
            grade, custom_fields, feedback_status, pending_substatus, is_duplicate, lead_date,
-           status_updated_by_app
+           positive_substatus, closed_reason, status_updated_by_app
          )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, false)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, false)
          RETURNING id`,
         [
           targetTenantId,
@@ -532,6 +532,8 @@ schoolAdminRouter.post('/leads/import-csv', async (req: Request, res: Response):
           classified.pendingSubstatus,
           isDuplicate,
           leadDate,
+          classified.positiveSubstatus,
+          classified.closedReason,
         ]
       );
 

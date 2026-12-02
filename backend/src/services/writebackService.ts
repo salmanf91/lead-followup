@@ -1,5 +1,6 @@
 import { query } from '../db/index.js';
-import { defaultSheetsService } from './googleSheetsService.js';
+import { ISheetReader, defaultSheetsService } from './googleSheetsService.js';
+import { MicrosoftExcelService } from './microsoftExcelService.js';
 
 function colIndexToA1(index: number): string {
   let col = '';
@@ -27,12 +28,24 @@ export async function writeBackNoteToSheet(params: IWriteBackParams): Promise<bo
   const { tenantId, leadId, stage, noteText, counselorName } = params;
   try {
     const tenantRes = await query(
-      `SELECT enable_sheet_writeback, google_sheet_id, timezone FROM tenants WHERE id = $1`,
+      `SELECT enable_sheet_writeback, google_sheet_id, timezone, data_mode, excel_config FROM tenants WHERE id = $1`,
       [tenantId]
     );
     if (!tenantRes.rows.length) return false;
-    const { enable_sheet_writeback, google_sheet_id, timezone } = tenantRes.rows[0];
-    if (!enable_sheet_writeback || !google_sheet_id) {
+    const { data_mode, enable_sheet_writeback, google_sheet_id, excel_config, timezone } = tenantRes.rows[0];
+    if (!enable_sheet_writeback) {
+      return false;
+    }
+
+    let activeReader: ISheetReader;
+    let sheetTarget: string;
+    if (data_mode === 'MICROSOFT_EXCEL' && excel_config) {
+      activeReader = new MicrosoftExcelService(excel_config);
+      sheetTarget = JSON.stringify(excel_config);
+    } else if (google_sheet_id) {
+      activeReader = defaultSheetsService;
+      sheetTarget = google_sheet_id;
+    } else {
       return false;
     }
 
@@ -49,18 +62,18 @@ export async function writeBackNoteToSheet(params: IWriteBackParams): Promise<bo
     if (!sheet_row_number || !tab_name) return false;
 
     // Get row 1 headers first, falling back to A2:Z5 if headers were shifted below pre-header rows
-    let headerRows = await defaultSheetsService.getSheetRange?.(google_sheet_id, `'${tab_name}'!A1:Z1`) || [];
+    let headerRows = (await activeReader.getSheetRange?.(sheetTarget, `'${tab_name}'!A1:Z1`)) || [];
     let headers = headerRows[0] || [];
-    if (!headers.some((cell) => /fol{1,2}ow/i.test(cell))) {
-      const extraRows = await defaultSheetsService.getSheetRange?.(google_sheet_id, `'${tab_name}'!A2:Z5`) || [];
-      const found = extraRows.find((r) => r.some((cell) => /fol{1,2}ow[-_\s]*up/i.test(cell)));
+    if (!headers.some((cell) => /fol{1,2}o?w[-_\s]*u?p+/i.test(cell))) {
+      const extraRows = (await activeReader.getSheetRange?.(sheetTarget, `'${tab_name}'!A2:Z5`)) || [];
+      const found = extraRows.find((r) => r.some((cell) => /fol{1,2}o?w[-_\s]*u?p+/i.test(cell)));
       if (found) headers = found;
     }
     if (!headers || !headers.length) return false;
 
     // Find column matching stage, e.g. "Followup - 1", "FOLLOW UP - 1", "FOLOW UP - 2"
     let colIndex = -1;
-    const stagePattern = new RegExp(`fol{1,2}ow[-_\\s]*up[-_\\s]*${stage}`, 'i');
+    const stagePattern = new RegExp(`fol{1,2}o?w[-_\\s]*u?p+[-_\\s]*${stage}`, 'i');
     for (let i = 0; i < headers.length; i++) {
       if (stagePattern.test(headers[i])) {
         colIndex = i;
@@ -68,11 +81,11 @@ export async function writeBackNoteToSheet(params: IWriteBackParams): Promise<bo
       }
     }
 
-    // Fallback: search for any column with "follow" / "folow" in order of stage
+    // Fallback: search for any column with "follow" / "folow" / "follwup" in order of stage
     if (colIndex === -1) {
       const followupHeaders = headers
         .map((h, idx) => ({ h, idx }))
-        .filter((item) => /fol{1,2}ow/i.test(item.h));
+        .filter((item) => /fol{1,2}o?w[-_\s]*u?p+/i.test(item.h));
       if (followupHeaders[stage - 1]) {
         colIndex = followupHeaders[stage - 1].idx;
       }
@@ -87,7 +100,7 @@ export async function writeBackNoteToSheet(params: IWriteBackParams): Promise<bo
     const cellRange = `'${tab_name}'!${colLetter}${sheet_row_number}`;
 
     // Read current cell value to append without deleting previous entries
-    const cellData = await defaultSheetsService.getSheetRange?.(google_sheet_id, cellRange) || [];
+    const cellData = (await activeReader.getSheetRange?.(sheetTarget, cellRange)) || [];
     const existingVal = (cellData[0] && cellData[0][0]) ? cellData[0][0].trim() : '';
 
     // Date formatting (DD.MM.YYYY)
@@ -103,8 +116,8 @@ export async function writeBackNoteToSheet(params: IWriteBackParams): Promise<bo
     const formattedNote = `${dateFormatted} | ${noteText.trim()} (${author})`;
     const finalVal = existingVal ? `${existingVal} | ${formattedNote}` : formattedNote;
 
-    if (defaultSheetsService.updateSheetCell) {
-      await defaultSheetsService.updateSheetCell(google_sheet_id, cellRange, finalVal);
+    if (activeReader.updateSheetCell) {
+      await activeReader.updateSheetCell(sheetTarget, cellRange, finalVal);
       console.log(`[WriteBack] Successfully appended note to ${cellRange}`);
       return true;
     }

@@ -1,13 +1,17 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { LeadRecord, LeadsListResponse } from '../../types';
+import { LeadRecord, LeadsListResponse, CLOSED_REASON_LABELS } from '../../types';
 import { getLeads, getLeadFilters } from '../../lib/api';
 
 interface MasterLeadListProps {
   selectedCampaignId?: string;
   selectedStatus?: string;
+  selectedPositiveSubstatus?: string;
+  selectedClosedReason?: string;
+  onClearClosedReason?: () => void;
   tenantId?: string;
+  isSuperAdmin?: boolean;
   onSelectLead: (leadId: string) => void;
   onOpenCsvImport?: () => void;
   refreshTrigger?: number;
@@ -63,7 +67,11 @@ function formatShortHeader(key: string): string {
 export default function MasterLeadList({
   selectedCampaignId,
   selectedStatus: initialStatus = 'ALL',
+  selectedPositiveSubstatus: initialPositiveSubstatus = 'ALL',
+  selectedClosedReason: initialClosedReason = 'ALL',
+  onClearClosedReason,
   tenantId,
+  isSuperAdmin = false,
   onSelectLead,
   onOpenCsvImport,
   refreshTrigger = 0,
@@ -79,6 +87,8 @@ export default function MasterLeadList({
 
   // Filters State
   const [statusFilter, setStatusFilter] = useState<string>(initialStatus);
+  const [positiveSubstatusFilter, setPositiveSubstatusFilter] = useState<string>(initialPositiveSubstatus);
+  const [closedReasonFilter, setClosedReasonFilter] = useState<string>(initialClosedReason);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [gradeFilter, setGradeFilter] = useState<string>('ALL');
   const [coldOnly, setColdOnly] = useState<boolean>(false);
@@ -104,13 +114,19 @@ export default function MasterLeadList({
     };
   }, [selectedCampaignId, tenantId, refreshTrigger]);
 
-  // Update status filter when parent prop changes (e.g. user clicked a segment in the feedback split bar)
+  // Update status filter when parent prop changes (e.g. user clicked a segment or closed reason card)
   useEffect(() => {
     if (initialStatus) {
       setStatusFilter(initialStatus);
+      setPositiveSubstatusFilter(initialStatus === 'POSITIVE' ? (initialPositiveSubstatus || 'ALL') : 'ALL');
       setPage(1);
     }
-  }, [initialStatus]);
+  }, [initialStatus, initialPositiveSubstatus]);
+
+  useEffect(() => {
+    setClosedReasonFilter(initialClosedReason || 'ALL');
+    setPage(1);
+  }, [initialClosedReason]);
 
   useEffect(() => {
     let active = true;
@@ -120,6 +136,8 @@ export default function MasterLeadList({
     getLeads({
       campaignId: selectedCampaignId,
       status: statusFilter,
+      positiveSubstatus: statusFilter === 'POSITIVE' && positiveSubstatusFilter !== 'ALL' ? positiveSubstatusFilter : undefined,
+      closedReason: closedReasonFilter !== 'ALL' ? closedReasonFilter : undefined,
       grade: gradeFilter,
       coldOnly,
       search: searchQuery.trim() || undefined,
@@ -146,7 +164,7 @@ export default function MasterLeadList({
     return () => {
       active = false;
     };
-  }, [selectedCampaignId, statusFilter, gradeFilter, coldOnly, searchQuery, sortBy, order, page, limit, tenantId, refreshTrigger]);
+  }, [selectedCampaignId, statusFilter, positiveSubstatusFilter, closedReasonFilter, gradeFilter, coldOnly, searchQuery, sortBy, order, page, limit, tenantId, refreshTrigger]);
 
   // Discover dynamic custom fields present in the current tab/page
   const dynamicColumns = useMemo(() => {
@@ -156,8 +174,11 @@ export default function MasterLeadList({
       if (!cf || typeof cf !== 'object') continue;
       for (const [k, v] of Object.entries(cf)) {
         if (!v || !String(v).trim()) continue;
-        const lower = k.toLowerCase().trim();
+        const lower = k.toLowerCase().replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
         if (HIDDEN_TABLE_CUSTOM_KEYS.has(lower)) continue;
+        if (!isSuperAdmin && (lower === 'platform' || lower === 'ad id' || lower === 'adset id' || lower === 'ad set id' || lower === 'campaign id' || lower === 'form id')) {
+          continue;
+        }
         // Skip repeating primary grade column if it matches lead.grade verbatim
         if (lead.grade && String(v).trim() === lead.grade.trim() && /grade|class|applying_for|enquiring/i.test(lower)) {
           continue;
@@ -169,10 +190,13 @@ export default function MasterLeadList({
       .sort((a, b) => b[1] - a[1])
       .slice(0, 4)
       .map(([k]) => k);
-  }, [leads]);
+  }, [leads, isSuperAdmin]);
 
   const handleResetFilters = () => {
     setStatusFilter('ALL');
+    setPositiveSubstatusFilter('ALL');
+    setClosedReasonFilter('ALL');
+    onClearClosedReason?.();
     setSearchQuery('');
     setGradeFilter('ALL');
     setColdOnly(false);
@@ -181,13 +205,27 @@ export default function MasterLeadList({
     setPage(1);
   };
 
-  const getStatusBadge = (status: string, substatus?: string | null) => {
+  const getStatusBadge = (
+    status: string,
+    substatus?: string | null,
+    positiveSubstatus?: string | null,
+    closedReason?: string | null
+  ) => {
     switch (status) {
       case 'POSITIVE':
         return (
-          <span className="inline-flex items-center px-2 py-0.5 text-xs font-semibold rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-            Positive
-          </span>
+          <div className="flex flex-col items-start gap-0.5">
+            <span className="inline-flex items-center px-2 py-0.5 text-xs font-semibold rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+              Positive
+            </span>
+            <span
+              className={`text-[10px] font-semibold ps-1 ${
+                positiveSubstatus === 'CONVERTED' ? 'text-teal-700' : 'text-emerald-600'
+              }`}
+            >
+              {positiveSubstatus === 'CONVERTED' ? 'Converted People' : 'Interested People'}
+            </span>
+          </div>
         );
       case 'PENDING':
         return (
@@ -204,9 +242,16 @@ export default function MasterLeadList({
         );
       case 'NEGATIVE':
         return (
-          <span className="inline-flex items-center px-2 py-0.5 text-xs font-semibold rounded-full bg-rose-50 text-rose-700 border border-rose-200">
-            Negative
-          </span>
+          <div className="flex flex-col items-start gap-0.5">
+            <span className="inline-flex items-center px-2 py-0.5 text-xs font-semibold rounded-full bg-rose-50 text-rose-700 border border-rose-200">
+              Negative
+            </span>
+            {closedReason && CLOSED_REASON_LABELS[closedReason] && (
+              <span className="text-[10px] text-rose-600 font-medium ps-1">
+                {CLOSED_REASON_LABELS[closedReason]}
+              </span>
+            )}
+          </div>
         );
       case 'NOT_CONTACTED':
         return (
@@ -216,9 +261,16 @@ export default function MasterLeadList({
         );
       case 'INVALID_DUPLICATE':
         return (
-          <span className="inline-flex items-center px-2 py-0.5 text-xs font-semibold rounded-full bg-purple-50 text-purple-700 border border-purple-200">
-            Invalid / Dup
-          </span>
+          <div className="flex flex-col items-start gap-0.5">
+            <span className="inline-flex items-center px-2 py-0.5 text-xs font-semibold rounded-full bg-purple-50 text-purple-700 border border-purple-200">
+              Invalid / Dup
+            </span>
+            {closedReason && CLOSED_REASON_LABELS[closedReason] && (
+              <span className="text-[10px] text-purple-600 font-medium ps-1">
+                {CLOSED_REASON_LABELS[closedReason]}
+              </span>
+            )}
+          </div>
         );
       default:
         return (
@@ -285,6 +337,13 @@ export default function MasterLeadList({
                 key={tab.id}
                 onClick={() => {
                   setStatusFilter(tab.id);
+                  if (tab.id !== 'POSITIVE') {
+                    setPositiveSubstatusFilter('ALL');
+                  }
+                  if (tab.id !== 'NEGATIVE' && tab.id !== 'INVALID_DUPLICATE' && tab.id !== 'ALL') {
+                    setClosedReasonFilter('ALL');
+                    onClearClosedReason?.();
+                  }
                   setPage(1);
                 }}
                 className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition ${
@@ -298,6 +357,59 @@ export default function MasterLeadList({
             );
           })}
         </div>
+
+        {/* Active Closed Reason Pill */}
+        {closedReasonFilter !== 'ALL' && (
+          <div className="flex flex-wrap items-center gap-2 ps-1">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-semibold bg-rose-50 text-rose-800 border border-rose-200">
+              <span>Closed Reason: {CLOSED_REASON_LABELS[closedReasonFilter] || closedReasonFilter}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setClosedReasonFilter('ALL');
+                  onClearClosedReason?.();
+                  setPage(1);
+                }}
+                className="text-rose-500 hover:text-rose-900 font-bold ms-1 cursor-pointer"
+                title="Clear closed reason filter"
+              >
+                ×
+              </button>
+            </span>
+          </div>
+        )}
+
+        {/* Positive Category Sub-Filter Tabs */}
+        {statusFilter === 'POSITIVE' && (
+          <div className="flex flex-wrap items-center gap-1.5 ps-1">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 me-1">
+              Positive Category:
+            </span>
+            {[
+              { id: 'ALL', label: 'All Positive' },
+              { id: 'INTERESTED', label: 'Interested People' },
+              { id: 'CONVERTED', label: 'Converted People' },
+            ].map((sub) => {
+              const active = positiveSubstatusFilter === sub.id;
+              return (
+                <button
+                  key={sub.id}
+                  onClick={() => {
+                    setPositiveSubstatusFilter(sub.id);
+                    setPage(1);
+                  }}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
+                    active
+                      ? 'bg-emerald-600 text-white shadow-xs'
+                      : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200/80'
+                  }`}
+                >
+                  {sub.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {/* Search, Grade & Cold Filter Bar */}
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3 pt-1">
@@ -452,7 +564,7 @@ export default function MasterLeadList({
                     className="hover:bg-indigo-50/40 cursor-pointer transition group"
                   >
                     <td className="py-2.5 px-3 whitespace-nowrap">
-                      {getStatusBadge(lead.feedback_status, lead.pending_substatus)}
+                      {getStatusBadge(lead.feedback_status, lead.pending_substatus, lead.positive_substatus, lead.closed_reason)}
                     </td>
 
                     <td className="py-2.5 px-3 font-semibold text-slate-900 max-w-[160px] truncate" dir="auto" title={lead.parent_name}>

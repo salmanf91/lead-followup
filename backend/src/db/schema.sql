@@ -2,7 +2,7 @@ CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 DO $$ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'tenant_data_mode') THEN
-        CREATE TYPE tenant_data_mode AS ENUM ('HYBRID_SHEET', 'NATIVE_ONLY');
+        CREATE TYPE tenant_data_mode AS ENUM ('HYBRID_SHEET', 'MICROSOFT_EXCEL', 'NATIVE_ONLY');
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'tenant_status') THEN
         CREATE TYPE tenant_status AS ENUM ('ACTIVE', 'SUSPENDED', 'ARCHIVED');
@@ -19,6 +19,9 @@ DO $$ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'pending_substatus') THEN
         CREATE TYPE pending_substatus AS ENUM ('MSG_NO_REPLY', 'CALLED_NO_ANSWER', 'ANSWERED_NO_DECISION', 'OTHER');
     END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'positive_substatus') THEN
+        CREATE TYPE positive_substatus AS ENUM ('INTERESTED', 'CONVERTED');
+    END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'note_source') THEN
         CREATE TYPE note_source AS ENUM ('GOOGLE_SHEET', 'WEB_APP');
     END IF;
@@ -34,6 +37,7 @@ CREATE TABLE IF NOT EXISTS tenants (
     timezone VARCHAR(100) DEFAULT 'Asia/Riyadh',
     data_mode tenant_data_mode DEFAULT 'HYBRID_SHEET',
     google_sheet_id VARCHAR(255),
+    excel_config JSONB DEFAULT '{}'::jsonb,
     enable_sheet_writeback BOOLEAN DEFAULT FALSE,
     keyword_rules JSONB DEFAULT '{}'::jsonb,
     status tenant_status DEFAULT 'ACTIVE',
@@ -83,6 +87,8 @@ CREATE TABLE IF NOT EXISTS leads (
     custom_fields JSONB DEFAULT '{}'::jsonb,
     feedback_status feedback_status DEFAULT 'NOT_CONTACTED',
     pending_substatus pending_substatus,
+    positive_substatus positive_substatus,
+    closed_reason VARCHAR(64),
     is_duplicate BOOLEAN DEFAULT FALSE,
     lead_date DATE,
     first_contact_at TIMESTAMPTZ,

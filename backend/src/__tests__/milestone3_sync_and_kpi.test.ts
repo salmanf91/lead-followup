@@ -113,13 +113,35 @@ describe('Milestone 3 — Hybrid Sync Engine & KPI Aggregation', () => {
     });
 
     it('classifies feedback status based on keyword rules', () => {
-      // Positive
+      // Positive (Interested vs Converted)
       const pos = classifyLeadStatus('Interested in KG', ['16.11.2026 | will visit tomorrow']);
       expect(pos.feedbackStatus).toBe('POSITIVE');
+      expect(pos.positiveSubstatus).toBe('INTERESTED');
 
-      // Negative (e.g. not interested, dead lead)
+      const conv = classifyLeadStatus('Admitted', ['18.11.2026 | admission completed, fee paid']);
+      expect(conv.feedbackStatus).toBe('POSITIVE');
+      expect(conv.positiveSubstatus).toBe('CONVERTED');
+
+      // Negative (e.g. not interested, dead lead, fees too high, registered in another school)
       const neg = classifyLeadStatus('Not interested', ['father declined admission']);
       expect(neg.feedbackStatus).toBe('NEGATIVE');
+      expect(neg.closedReason).toBe('NOT_INTERESTED');
+
+      const fees = classifyLeadStatus('', ['Fees too high for parent']);
+      expect(fees.feedbackStatus).toBe('NEGATIVE');
+      expect(fees.closedReason).toBe('FEES_TOO_HIGH');
+
+      const elsewhere = classifyLeadStatus('Registered in another school', []);
+      expect(elsewhere.feedbackStatus).toBe('NEGATIVE');
+      expect(elsewhere.closedReason).toBe('REGISTERED_ELSEWHERE');
+
+      const noPhone = classifyLeadStatus('Invalid', ['missing contact'], undefined, false);
+      expect(noPhone.feedbackStatus).toBe('INVALID_DUPLICATE');
+      expect(noPhone.closedReason).toBe('NO_PHONE_NUMBER');
+
+      const invalidNum = classifyLeadStatus('Invalid number', []);
+      expect(invalidNum.feedbackStatus).toBe('INVALID_DUPLICATE');
+      expect(invalidNum.closedReason).toBe('INVALID_NUMBER');
 
       // Invalid / Duplicate
       const dup = classifyLeadStatus('Duplicate', []);
@@ -172,7 +194,9 @@ describe('Milestone 3 — Hybrid Sync Engine & KPI Aggregation', () => {
         .mockResolvedValueOnce({ rows: [] } as any)
         // 7. Insert note
         .mockResolvedValueOnce({ rows: [{ id: 'note-1' }] } as any)
-        // 8. Update tenant last_synced_at
+        // 8. Prune deleted sheet rows for campaign
+        .mockResolvedValueOnce({ rows: [] } as any)
+        // 9. Update tenant last_synced_at
         .mockResolvedValueOnce({ rows: [] } as any);
 
       const mockReader: ISheetReader = {
@@ -222,7 +246,9 @@ describe('Milestone 3 — Hybrid Sync Engine & KPI Aggregation', () => {
         .mockResolvedValueOnce({ rows: [] } as any)
         // 7. Note insert
         .mockResolvedValueOnce({ rows: [{ id: 'note-2' }] } as any)
-        // 8. Update tenant sync timestamp
+        // 8. Prune deleted sheet rows for campaign
+        .mockResolvedValueOnce({ rows: [] } as any)
+        // 9. Update tenant sync timestamp
         .mockResolvedValueOnce({ rows: [] } as any);
 
       const mockReader: ISheetReader = {
@@ -308,6 +334,70 @@ describe('Milestone 3 — Hybrid Sync Engine & KPI Aggregation', () => {
       expect(insertedLeads[3][8]).toBe('NEGATIVE');
       expect(JSON.parse(insertedLeads[1][13]).City).toBe('Bengaluru');
       expect(JSON.parse(insertedLeads[3][13]).City).toBe('Bengaluru');
+    });
+
+    it('matches unnumbered/misspelled follow-up column ("follwup ") and prunes deleted sheet rows', async () => {
+      const insertedLeads: any[] = [];
+      const deleteQueries: Array<{ sql: string; params: any[] }> = [];
+
+      vi.mocked(db.query).mockImplementation(async (sql: string, params?: any[]) => {
+        if (sql.includes('SELECT * FROM tenants')) {
+          return {
+            rows: [
+              {
+                id: testTenantId,
+                name: 'Nitte Test',
+                status: 'ACTIVE',
+                data_mode: 'HYBRID_SHEET',
+                google_sheet_id: 'sheet-id',
+                keyword_rules: {},
+              },
+            ],
+          } as any;
+        }
+        if (sql.includes('INSERT INTO campaigns')) {
+          return { rows: [{ id: 'camp-primary' }] } as any;
+        }
+        if (sql.includes('INSERT INTO leads')) {
+          insertedLeads.push(params);
+          return { rows: [{ id: `lead-primary-${insertedLeads.length}` }] } as any;
+        }
+        if (sql.includes('DELETE FROM leads')) {
+          deleteQueries.push({ sql, params: params || [] });
+          return { rows: [] } as any;
+        }
+        return { rows: [] } as any;
+      });
+
+      const mockReader: ISheetReader = {
+        async getSpreadsheetTabs() {
+          return ['PRIMARY'];
+        },
+        async getSheetData() {
+          return [
+            ['id', 'created_time', 'ad_id', 'ad_name', 'adset_id', 'adset_name', 'campaign_id', 'campaign_name', 'form_id', 'form_name', 'is_organic', 'platform', 'which_class_are_you_applying_for?', 'when_would_you_like_to_visit_the_school?', 'full_name', 'phone_number', 'lead_status', 'follwup '],
+            ['l:1', '2026-11-29T23:11:29+05:30', 'ag:1', 'primary-ad', 'as:1', 'adset', 'c:1', 'camp', 'f:1', 'form', 'false', 'ig', 'grade_3-4', 'this_week', 'Pravin Tiwari', 'p:+919810121989', 'CREATED', 'Voice  mail'],
+            ['l:2', '2026-11-29T20:45:17+05:30', 'ag:1', 'primary-ad', 'as:1', 'adset', 'c:1', 'camp', 'f:1', 'form', 'false', 'fb', 'grade_5_', 'just_exploring', 'Mamth Pandy', 'p:+918431297466', 'CREATED', 'Not interested '],
+            ['l:3', '2026-11-24T14:45:07+05:30', 'ag:1', 'primary-ad', 'as:1', 'adset', 'c:1', 'camp', 'f:1', 'form', 'false', 'fb', 'grade_1-2', 'this_month', 'Rupa Vishwakarma', 'p:+918789918979', 'CREATED', 'Will try visiting this saturday for Grade 1'],
+          ];
+        },
+      };
+
+      const res = await syncTenant(testTenantId, mockReader);
+      expect(res.success).toBe(true);
+      expect(res.leadsProcessed).toBe(3);
+
+      // Voice mail -> PENDING (CALLED_NO_ANSWER), Not interested -> NEGATIVE, Will try visiting -> POSITIVE
+      expect(insertedLeads[0][8]).toBe('PENDING');
+      expect(insertedLeads[0][9]).toBe('CALLED_NO_ANSWER');
+      expect(insertedLeads[1][8]).toBe('NEGATIVE');
+      expect(insertedLeads[2][8]).toBe('POSITIVE');
+
+      // Verify stale sheet row cleanup ran with the 3 active hashes
+      expect(deleteQueries.length).toBe(1);
+      expect(deleteQueries[0].params[0]).toBe(testTenantId);
+      expect(deleteQueries[0].params[1]).toBe('camp-primary');
+      expect(deleteQueries[0].params[2]).toHaveLength(3);
     });
   });
 

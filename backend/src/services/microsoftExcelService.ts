@@ -1,0 +1,274 @@
+import { config } from '../config/index.js';
+import { ExcelConfig } from '../types/index.js';
+import { decryptPassword } from '../utils/passwordVault.js';
+import { ISheetReader } from './googleSheetsService.js';
+
+interface ResolvedWorkbookHandle {
+  driveId: string;
+  itemId: string;
+}
+
+function escapeODataString(value: string): string {
+  return encodeURIComponent(value.replace(/'/g, "''"));
+}
+
+export function encodeMicrosoftShareUrl(shareUrl: string): string {
+  const base64 = Buffer.from(shareUrl.trim(), 'utf8')
+    .toString('base64')
+    .replace(/=+$/, '')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_');
+  return `u!${base64}`;
+}
+
+export function parseA1SheetRange(rangeStr: string): { tabName: string; address: string } {
+  const bangIdx = rangeStr.lastIndexOf('!');
+  if (bangIdx === -1) {
+    throw new Error(`Invalid sheet range format: "${rangeStr}"`);
+  }
+  let rawTab = rangeStr.slice(0, bangIdx).trim();
+  if (rawTab.startsWith("'") && rawTab.endsWith("'") && rawTab.length >= 2) {
+    rawTab = rawTab.slice(1, -1).replace(/''/g, "'");
+  }
+  const address = rangeStr.slice(bangIdx + 1).trim();
+  return { tabName: rawTab, address };
+}
+
+export function normalizeGraphMatrix(textGrid?: any[][], valuesGrid?: any[][]): string[][] {
+  const source = Array.isArray(textGrid) && textGrid.length > 0 ? textGrid : valuesGrid || [];
+  if (!Array.isArray(source) || source.length === 0) return [];
+
+  const matrix = source.map((row, rIdx) => {
+    if (!Array.isArray(row)) return [];
+    return row.map((cell, cIdx) => {
+      const txtVal = cell !== undefined && cell !== null ? String(cell) : '';
+      if (txtVal !== '') return txtVal;
+      const rawVal = valuesGrid?.[rIdx]?.[cIdx];
+      return rawVal !== undefined && rawVal !== null ? String(rawVal) : '';
+    });
+  });
+
+  // Graph returns [ [""] ] for completely empty worksheets
+  if (matrix.length === 1 && matrix[0].every((c) => c === '')) {
+    return [];
+  }
+  return matrix;
+}
+
+export class MicrosoftExcelService implements ISheetReader {
+  private excelConfig: ExcelConfig;
+  private cachedToken: { token: string; expiresAt: number } | null = null;
+  private resolvedHandle: ResolvedWorkbookHandle | null = null;
+
+  constructor(excelConfig: ExcelConfig = {}) {
+    this.excelConfig = excelConfig || {};
+  }
+
+  private resolveCredentials(): { tenantId: string; clientId: string; clientSecret: string } {
+    const tenantId = (this.excelConfig.msTenantId || config.microsoft?.tenantId || '').trim();
+    const clientId = (this.excelConfig.msClientId || config.microsoft?.clientId || '').trim();
+    const decryptedSecret = this.excelConfig.msClientSecretEnc
+      ? decryptPassword(this.excelConfig.msClientSecretEnc) || ''
+      : '';
+    const clientSecret = (decryptedSecret || config.microsoft?.clientSecret || '').trim();
+
+    if (!tenantId || !clientId || !clientSecret) {
+      throw new Error(
+        'Microsoft Graph credentials not configured. Provide Microsoft Tenant ID, Client ID, and Client Secret in client settings or backend .env.'
+      );
+    }
+
+    return { tenantId, clientId, clientSecret };
+  }
+
+  private async getAccessToken(): Promise<string> {
+    if (this.cachedToken && Date.now() < this.cachedToken.expiresAt - 60_000) {
+      return this.cachedToken.token;
+    }
+
+    const { tenantId, clientId, clientSecret } = this.resolveCredentials();
+    const tokenUrl = `https://login.microsoftonline.com/${encodeURIComponent(tenantId)}/oauth2/v2.0/token`;
+
+    const body = new URLSearchParams({
+      client_id: clientId,
+      client_secret: clientSecret,
+      scope: 'https://graph.microsoft.com/.default',
+      grant_type: 'client_credentials',
+    });
+
+    const res = await fetch(tokenUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: body.toString(),
+    });
+
+    const data: any = await res.json().catch(() => ({}));
+    if (!res.ok || !data.access_token) {
+      throw new Error(
+        data.error_description || data.error || `Failed to obtain Microsoft Graph token (${res.status})`
+      );
+    }
+
+    const expiresInSec = Number(data.expires_in || 3600);
+    this.cachedToken = {
+      token: data.access_token,
+      expiresAt: Date.now() + expiresInSec * 1000,
+    };
+    return data.access_token;
+  }
+
+  private parseTargetConfig(target: string): ExcelConfig {
+    if (target && target.trim().startsWith('{')) {
+      try {
+        return { ...this.excelConfig, ...JSON.parse(target) };
+      } catch {
+        // Ignore invalid JSON; treat as share URL / raw ID
+      }
+    }
+    return this.excelConfig;
+  }
+
+  private async resolveWorkbookHandle(sheetTarget: string): Promise<ResolvedWorkbookHandle> {
+    if (this.resolvedHandle) return this.resolvedHandle;
+
+    const cfg = this.parseTargetConfig(sheetTarget);
+    const token = await this.getAccessToken();
+
+    if (cfg.driveId && cfg.itemId) {
+      this.resolvedHandle = { driveId: cfg.driveId.trim(), itemId: cfg.itemId.trim() };
+      return this.resolvedHandle;
+    }
+
+    const shareUrl =
+      cfg.shareUrl?.trim() ||
+      (/^https?:\/\//i.test(sheetTarget || '') ? sheetTarget.trim() : '');
+
+    if (shareUrl) {
+      const encoded = encodeMicrosoftShareUrl(shareUrl);
+      const url = `https://graph.microsoft.com/v1.0/shares/${encoded}/driveItem?$select=id,parentReference,name`;
+      const res = await fetch(url, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data: any = await res.json().catch(() => ({}));
+      if (!res.ok || !data.id || !data.parentReference?.driveId) {
+        throw new Error(
+          data.error?.message ||
+            `Failed to resolve OneDrive/SharePoint workbook link (${res.status}). Verify permissions (Files.ReadWrite.All / Sites.ReadWrite.All).`
+        );
+      }
+      this.resolvedHandle = {
+        driveId: data.parentReference.driveId,
+        itemId: data.id,
+      };
+      return this.resolvedHandle;
+    }
+
+    if (cfg.userEmail && cfg.filePath) {
+      const cleanPath = cfg.filePath.trim().replace(/^\/+/, '');
+      const encodedPath = cleanPath
+        .split('/')
+        .map((seg) => encodeURIComponent(seg))
+        .join('/');
+      const url = `https://graph.microsoft.com/v1.0/users/${encodeURIComponent(cfg.userEmail.trim())}/drive/root:/${encodedPath}?$select=id,parentReference,name`;
+      const res = await fetch(url, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data: any = await res.json().catch(() => ({}));
+      if (!res.ok || !data.id || !data.parentReference?.driveId) {
+        throw new Error(
+          data.error?.message || `Failed to resolve workbook at ${cfg.userEmail}:${cleanPath} (${res.status})`
+        );
+      }
+      this.resolvedHandle = {
+        driveId: data.parentReference.driveId,
+        itemId: data.id,
+      };
+      return this.resolvedHandle;
+    }
+
+    throw new Error(
+      'Microsoft Excel workbook source is not configured. Provide a OneDrive/SharePoint share URL, Owner Email + File Path, or Drive ID + Item ID.'
+    );
+  }
+
+  async getSpreadsheetTabs(sheetId: string): Promise<string[]> {
+    const token = await this.getAccessToken();
+    const { driveId, itemId } = await this.resolveWorkbookHandle(sheetId);
+    const url = `https://graph.microsoft.com/v1.0/drives/${encodeURIComponent(driveId)}/items/${encodeURIComponent(itemId)}/workbook/worksheets?$select=id,name,visibility`;
+
+    const res = await fetch(url, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const data: any = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error?.message || `Failed to list Excel worksheets (${res.status})`);
+    }
+
+    const sheets: any[] = data.value || [];
+    return sheets
+      .filter((s) => s.visibility !== 'Hidden' && s.visibility !== 'VeryHidden')
+      .map((s) => s.name)
+      .filter((name): name is string => typeof name === 'string' && name.trim().length > 0);
+  }
+
+  async getSheetData(sheetId: string, tabName: string): Promise<string[][]> {
+    const token = await this.getAccessToken();
+    const { driveId, itemId } = await this.resolveWorkbookHandle(sheetId);
+    const encodedTab = escapeODataString(tabName);
+    const url = `https://graph.microsoft.com/v1.0/drives/${encodeURIComponent(driveId)}/items/${encodeURIComponent(itemId)}/workbook/worksheets('${encodedTab}')/usedRange?$select=text,values`;
+
+    const res = await fetch(url, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const data: any = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error?.message || `Failed to fetch Excel worksheet "${tabName}" (${res.status})`);
+    }
+
+    return normalizeGraphMatrix(data.text, data.values);
+  }
+
+  async getSheetRange(sheetId: string, range: string): Promise<string[][]> {
+    const token = await this.getAccessToken();
+    const { driveId, itemId } = await this.resolveWorkbookHandle(sheetId);
+    const { tabName, address } = parseA1SheetRange(range);
+    const encodedTab = escapeODataString(tabName);
+    const encodedAddr = escapeODataString(address);
+    const url = `https://graph.microsoft.com/v1.0/drives/${encodeURIComponent(driveId)}/items/${encodeURIComponent(itemId)}/workbook/worksheets('${encodedTab}')/range(address='${encodedAddr}')?$select=text,values`;
+
+    const res = await fetch(url, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const data: any = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error?.message || `Failed to fetch Excel range ${range} (${res.status})`);
+    }
+
+    return normalizeGraphMatrix(data.text, data.values);
+  }
+
+  async updateSheetCell(sheetId: string, range: string, value: string): Promise<void> {
+    const token = await this.getAccessToken();
+    const { driveId, itemId } = await this.resolveWorkbookHandle(sheetId);
+    const { tabName, address } = parseA1SheetRange(range);
+    const encodedTab = escapeODataString(tabName);
+    const encodedAddr = escapeODataString(address);
+    const url = `https://graph.microsoft.com/v1.0/drives/${encodeURIComponent(driveId)}/items/${encodeURIComponent(itemId)}/workbook/worksheets('${encodedTab}')/range(address='${encodedAddr}')`;
+
+    const res = await fetch(url, {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        values: [[value]],
+      }),
+    });
+
+    if (!res.ok) {
+      const data: any = await res.json().catch(() => ({}));
+      throw new Error(data.error?.message || `Failed to update Excel cell ${range} (${res.status})`);
+    }
+  }
+}

@@ -34,13 +34,14 @@ import {
 } from 'lucide-react';
 import {
   getDashboardOverview,
+  getLeads,
   triggerSchoolSync,
   getExportLeadsCsvUrl,
   updateCampaignStatus,
   getSuperAdminTenants,
   getSuperAdminTenantById,
 } from '../../lib/api';
-import { AuthUser, PublicTenantConfig, DashboardOverview, TenantRecord } from '../../types';
+import { AuthUser, PublicTenantConfig, DashboardOverview, TenantRecord, LeadRecord, CLOSED_REASON_OPTIONS } from '../../types';
 import MasterLeadList from './MasterLeadList';
 import LeadDrawer from './LeadDrawer';
 import CsvImportModal from './CsvImportModal';
@@ -55,6 +56,77 @@ interface Props {
   onLogout: () => void;
   onBackToAdmin?: () => void;
 }
+
+type PriorityCounterFilter =
+  | 'PRIORITY'
+  | 'ALL'
+  | 'FOLLOWED'
+  | 'REMAINING'
+  | 'POSITIVE'
+  | 'POSITIVE_INTERESTED'
+  | 'POSITIVE_CONVERTED'
+  | 'PENDING'
+  | 'NEGATIVE';
+
+const PRIORITY_FILTER_META: Record<
+  PriorityCounterFilter,
+  { label: string; description: string; badgeClass: string; statusParam?: string; positiveSubParam?: string }
+> = {
+  PRIORITY: {
+    label: 'Top Priority',
+    description: 'Top leads waiting for immediate follow-up',
+    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  },
+  ALL: {
+    label: 'Total Leads',
+    description: 'All synced leads across selected scope',
+    badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
+  },
+  FOLLOWED: {
+    label: 'Followed Up',
+    description: 'Leads that have already been contacted or have follow-up notes',
+    badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+    statusParam: 'FOLLOWED',
+  },
+  REMAINING: {
+    label: 'Remaining',
+    description: 'Uncontacted leads awaiting first follow-up',
+    badgeClass: 'bg-amber-50 text-amber-700 border-amber-200',
+    statusParam: 'REMAINING',
+  },
+  POSITIVE: {
+    label: 'Positive Leads',
+    description: 'All positive leads (Interested People & Converted People)',
+    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    statusParam: 'POSITIVE',
+  },
+  POSITIVE_INTERESTED: {
+    label: 'Interested People',
+    description: 'Leads who have shown interest in admission',
+    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    statusParam: 'POSITIVE',
+    positiveSubParam: 'INTERESTED',
+  },
+  POSITIVE_CONVERTED: {
+    label: 'Converted People',
+    description: 'Leads who have successfully completed the admission process',
+    badgeClass: 'bg-teal-50 text-teal-800 border-teal-200',
+    statusParam: 'POSITIVE',
+    positiveSubParam: 'CONVERTED',
+  },
+  PENDING: {
+    label: 'Pending',
+    description: 'Leads currently in active follow-up communication',
+    badgeClass: 'bg-sky-50 text-sky-700 border-sky-200',
+    statusParam: 'PENDING',
+  },
+  NEGATIVE: {
+    label: 'Negative / Lost',
+    description: 'Declined or closed leads',
+    badgeClass: 'bg-rose-50 text-rose-700 border-rose-200',
+    statusParam: 'NEGATIVE',
+  },
+};
 
 export default function SchoolDashboard({
   currentUser,
@@ -76,9 +148,17 @@ export default function SchoolDashboard({
   const [isCsvModalOpen, setIsCsvModalOpen] = useState<boolean>(false);
   const [isCounselorModalOpen, setIsCounselorModalOpen] = useState<boolean>(false);
   const [leadFilterStatus, setLeadFilterStatus] = useState<string>('ALL');
+  const [leadFilterPositiveSubstatus, setLeadFilterPositiveSubstatus] = useState<string>('ALL');
+  const [leadFilterClosedReason, setLeadFilterClosedReason] = useState<string>('ALL');
   const [refreshLeadsCounter, setRefreshLeadsCounter] = useState<number>(0);
   const [showInactiveCampaigns, setShowInactiveCampaigns] = useState<boolean>(false);
   const [togglingCampaignId, setTogglingCampaignId] = useState<string | null>(null);
+
+  // First-row KPI counter -> Priority Leads section filter state
+  const [priorityCounterFilter, setPriorityCounterFilter] = useState<PriorityCounterFilter>('PRIORITY');
+  const [priorityFilteredLeads, setPriorityFilteredLeads] = useState<LeadRecord[]>([]);
+  const [priorityFilterTotal, setPriorityFilterTotal] = useState<number>(0);
+  const [priorityLoading, setPriorityLoading] = useState<boolean>(false);
 
   const handleToggleCampaignStatus = async (campaignId: string, isActive: boolean) => {
     setTogglingCampaignId(campaignId);
@@ -100,11 +180,21 @@ export default function SchoolDashboard({
     }
   };
 
-  const handleFilterStatus = (status: string) => {
+  const handleFilterStatus = (status: string, positiveSub = 'ALL') => {
     setLeadFilterStatus(status);
-    const elem = document.getElementById('lead-list');
+    setLeadFilterPositiveSubstatus(status === 'POSITIVE' ? positiveSub : 'ALL');
+    setLeadFilterClosedReason('ALL');
+    const elem = document.getElementById('section-leadlist') || document.getElementById('lead-list');
     if (elem) {
       elem.scrollIntoView({ behavior: 'smooth' });
+    }
+  };
+
+  const handleSelectKpiFilter = (filter: PriorityCounterFilter) => {
+    setPriorityCounterFilter(filter);
+    const elem = document.getElementById('section-positive');
+    if (elem) {
+      elem.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   };
 
@@ -112,6 +202,40 @@ export default function SchoolDashboard({
   const effectiveTenantId = isSuperAdmin
     ? (tenantConfig?.id || currentUser.tenantId || undefined)
     : (currentUser.tenantId || tenantConfig?.id || undefined);
+
+  useEffect(() => {
+    if (priorityCounterFilter === 'PRIORITY') {
+      setPriorityLoading(false);
+      return;
+    }
+    let active = true;
+    setPriorityLoading(true);
+    const meta = PRIORITY_FILTER_META[priorityCounterFilter];
+    getLeads({
+      campaignId: selectedCampaignId,
+      status: meta.statusParam,
+      positiveSubstatus: meta.positiveSubParam,
+      sortBy: 'last_updated_at',
+      order: 'desc',
+      page: 1,
+      limit: 100,
+      tenantId: effectiveTenantId,
+    })
+      .then((res) => {
+        if (!active) return;
+        setPriorityFilteredLeads(res.leads || []);
+        setPriorityFilterTotal(res.total || 0);
+      })
+      .catch((err) => {
+        console.error('Failed to filter priority leads by counter:', err);
+      })
+      .finally(() => {
+        if (active) setPriorityLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [priorityCounterFilter, selectedCampaignId, effectiveTenantId, refreshLeadsCounter]);
 
   // Fetch dashboard data
   const fetchData = useCallback(
@@ -164,6 +288,7 @@ export default function SchoolDashboard({
   const kpis = data?.kpiCards;
   const split = data?.feedbackSplit;
   const pending = data?.pendingBreakdown;
+  const positiveBreakdown = data?.positiveBreakdown;
   const funnel = data?.funnel;
   const campaigns = data?.campaigns || [];
   const priorityLeads = data?.priorityLeads || [];
@@ -329,12 +454,12 @@ export default function SchoolDashboard({
                   <span>Users ({fullTenant?.user_count ?? '...'})</span>
                 </button>
 
-                {syncInfo?.dataMode === 'HYBRID_SHEET' && (
+                {(syncInfo?.dataMode === 'HYBRID_SHEET' || syncInfo?.dataMode === 'MICROSOFT_EXCEL') && (
                   <button
                     onClick={handleManualSync}
                     disabled={syncing}
                     className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:text-[#10457C] bg-white hover:bg-[#F0F5FA] rounded-xl border border-slate-200/70 shadow-2xs transition disabled:opacity-50"
-                    title="Sync with Google Sheet immediately"
+                    title={syncInfo?.dataMode === 'MICROSOFT_EXCEL' ? 'Sync with Microsoft Excel immediately' : 'Sync with Google Sheet immediately'}
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin text-[#10457C]' : ''}`} />
                     <span className="hidden sm:inline">{syncing ? 'Syncing...' : 'Sync Now'}</span>
@@ -502,14 +627,21 @@ export default function SchoolDashboard({
         <div id="section-overview" className="space-y-6 scroll-mt-36">
         <div className="grid grid-cols-2 lg:grid-cols-6 gap-3.5 sm:gap-4">
           {/* Total Leads */}
-          <div className="bespoke-card rounded-2xl overflow-hidden transition-all duration-200">
+          <button
+            type="button"
+            onClick={() => handleSelectKpiFilter('ALL')}
+            className={`bespoke-card rounded-2xl overflow-hidden transition-all duration-200 text-start cursor-pointer hover:-translate-y-0.5 hover:shadow-md group ${
+              priorityCounterFilter === 'ALL' ? 'ring-2 ring-slate-700 shadow-md' : ''
+            }`}
+            title="View all leads in Priority Leads section"
+          >
             <div className="h-1 bg-slate-700" />
             <div className="p-4">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
                   Total Leads
                 </span>
-                <Users className="w-3.5 h-3.5 text-slate-400" />
+                <Users className="w-3.5 h-3.5 text-slate-400 group-hover:text-slate-600 transition" />
               </div>
               <p className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-1.5 tracking-tight tabular-nums">
                 {kpis?.totalLeads || 0}
@@ -518,10 +650,17 @@ export default function SchoolDashboard({
                 {kpis?.uniquePeople || 0} unique · {kpis?.repeats || 0} repeats
               </p>
             </div>
-          </div>
+          </button>
 
           {/* Followed Up */}
-          <div className="bespoke-card rounded-2xl overflow-hidden transition-all duration-200">
+          <button
+            type="button"
+            onClick={() => handleSelectKpiFilter('FOLLOWED')}
+            className={`bespoke-card rounded-2xl overflow-hidden transition-all duration-200 text-start cursor-pointer hover:-translate-y-0.5 hover:shadow-md group ${
+              priorityCounterFilter === 'FOLLOWED' ? 'ring-2 ring-indigo-500 shadow-md' : ''
+            }`}
+            title="View followed-up leads in Priority Leads section"
+          >
             <div className="h-1 bg-indigo-500" />
             <div className="p-4">
               <div className="flex items-center justify-between">
@@ -545,10 +684,17 @@ export default function SchoolDashboard({
                 </p>
               </div>
             </div>
-          </div>
+          </button>
 
           {/* Remaining (Not Contacted) */}
-          <div className="bespoke-card rounded-2xl overflow-hidden transition-all duration-200">
+          <button
+            type="button"
+            onClick={() => handleSelectKpiFilter('REMAINING')}
+            className={`bespoke-card rounded-2xl overflow-hidden transition-all duration-200 text-start cursor-pointer hover:-translate-y-0.5 hover:shadow-md group ${
+              priorityCounterFilter === 'REMAINING' ? 'ring-2 ring-amber-500 shadow-md' : ''
+            }`}
+            title="View remaining leads in Priority Leads section"
+          >
             <div className="h-1 bg-amber-400" />
             <div className="p-4">
               <div className="flex items-center justify-between">
@@ -562,10 +708,21 @@ export default function SchoolDashboard({
               </p>
               <p className="text-[10px] text-amber-600/80 mt-1.5 font-medium">Awaiting contact</p>
             </div>
-          </div>
+          </button>
 
           {/* Positive Decisions */}
-          <div className="bespoke-card rounded-2xl overflow-hidden transition-all duration-200">
+          <button
+            type="button"
+            onClick={() => handleSelectKpiFilter('POSITIVE')}
+            className={`bespoke-card rounded-2xl overflow-hidden transition-all duration-200 text-start cursor-pointer hover:-translate-y-0.5 hover:shadow-md group ${
+              priorityCounterFilter === 'POSITIVE' ||
+              priorityCounterFilter === 'POSITIVE_INTERESTED' ||
+              priorityCounterFilter === 'POSITIVE_CONVERTED'
+                ? 'ring-2 ring-emerald-500 shadow-md'
+                : ''
+            }`}
+            title="View positive leads in Priority Leads section"
+          >
             <div className="h-1 bg-emerald-500" />
             <div className="p-4">
               <div className="flex items-center justify-between">
@@ -585,14 +742,21 @@ export default function SchoolDashboard({
                   />
                 </div>
                 <p className="text-[10px] text-emerald-600/90 font-semibold tabular-nums">
-                  {kpis?.positiveRatePercent || 0}% positive rate
+                  {positiveBreakdown?.interested.count ?? 0} interested · {positiveBreakdown?.converted.count ?? 0} converted
                 </p>
               </div>
             </div>
-          </div>
+          </button>
 
           {/* Pending In-Progress */}
-          <div className="bespoke-card rounded-2xl overflow-hidden transition-all duration-200">
+          <button
+            type="button"
+            onClick={() => handleSelectKpiFilter('PENDING')}
+            className={`bespoke-card rounded-2xl overflow-hidden transition-all duration-200 text-start cursor-pointer hover:-translate-y-0.5 hover:shadow-md group ${
+              priorityCounterFilter === 'PENDING' ? 'ring-2 ring-sky-500 shadow-md' : ''
+            }`}
+            title="View pending leads in Priority Leads section"
+          >
             <div className="h-1 bg-sky-500" />
             <div className="p-4">
               <div className="flex items-center justify-between">
@@ -606,10 +770,17 @@ export default function SchoolDashboard({
               </p>
               <p className="text-[10px] text-sky-600/80 mt-1.5 font-medium">In communication</p>
             </div>
-          </div>
+          </button>
 
           {/* Negative / Lost */}
-          <div className="bespoke-card rounded-2xl overflow-hidden transition-all duration-200">
+          <button
+            type="button"
+            onClick={() => handleSelectKpiFilter('NEGATIVE')}
+            className={`bespoke-card rounded-2xl overflow-hidden transition-all duration-200 text-start cursor-pointer hover:-translate-y-0.5 hover:shadow-md group ${
+              priorityCounterFilter === 'NEGATIVE' ? 'ring-2 ring-rose-500 shadow-md' : ''
+            }`}
+            title="View negative/lost leads in Priority Leads section"
+          >
             <div className="h-1 bg-rose-500" />
             <div className="p-4">
               <div className="flex items-center justify-between">
@@ -623,7 +794,7 @@ export default function SchoolDashboard({
               </p>
               <p className="text-[10px] text-rose-600/80 mt-1.5 font-medium">Declined or closed</p>
             </div>
-          </div>
+          </button>
         </div>
 
         {/* 4. Velocity & Secondary Health Metrics */}
@@ -906,14 +1077,67 @@ export default function SchoolDashboard({
             </div>
           </div>
 
-          {/* Pending Sub-Status Breakdown */}
-          <div className="lg:col-span-5 bg-white rounded-2xl p-6 border border-slate-200/80 shadow-xs space-y-4">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-              <Clock className="w-3.5 h-3.5 text-sky-600" />
-              <span>Pending Leads Reasons Breakdown</span>
-            </h3>
+          {/* Positive & Pending Breakdowns */}
+          <div className="lg:col-span-5 space-y-4">
+            {/* Positive Leads Two Categories Breakdown */}
+            <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Positive Leads Categories</span>
+                </h3>
+                <span className="text-[11px] font-bold text-emerald-700 tabular-nums">
+                  {kpis?.positiveCount || 0} total
+                </span>
+              </div>
 
-            <div className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => handleSelectKpiFilter('POSITIVE_INTERESTED')}
+                  className="text-start p-3 rounded-xl bg-emerald-50/70 hover:bg-emerald-100/80 border border-emerald-200/80 transition cursor-pointer group"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-emerald-900 group-hover:underline">
+                      Interested People
+                    </span>
+                    <span className="text-xs font-extrabold text-emerald-700 tabular-nums">
+                      {positiveBreakdown?.interested.count ?? 0} ({positiveBreakdown?.interested.percent ?? 0}%)
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-emerald-700/80 mt-1 leading-snug">
+                    Leads who have shown interest in admission
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleSelectKpiFilter('POSITIVE_CONVERTED')}
+                  className="text-start p-3 rounded-xl bg-teal-50/70 hover:bg-teal-100/80 border border-teal-200/80 transition cursor-pointer group"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-teal-900 group-hover:underline">
+                      Converted People
+                    </span>
+                    <span className="text-xs font-extrabold text-teal-700 tabular-nums">
+                      {positiveBreakdown?.converted.count ?? 0} ({positiveBreakdown?.converted.percent ?? 0}%)
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-teal-700/80 mt-1 leading-snug">
+                    Leads who have successfully completed the admission process
+                  </p>
+                </button>
+              </div>
+            </div>
+
+            {/* Pending Sub-Status Breakdown */}
+            <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-3">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5 text-sky-600" />
+                <span>Pending Leads Reasons Breakdown</span>
+              </h3>
+
+              <div className="space-y-2.5">
               <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200/60">
                 <span className="text-xs font-medium text-slate-700">Message sent, no reply</span>
                 <span className="text-xs font-bold text-slate-900">
@@ -939,8 +1163,62 @@ export default function SchoolDashboard({
                 </span>
               </div>
             </div>
+            </div>
           </div>
         </div>
+        </div>
+
+        {/* 6b. Reasons for closed leads */}
+        <div id="section-closed-reasons" className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-xs space-y-4 scroll-mt-36">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h3 className="text-base font-bold text-slate-900">
+                Reasons for closed leads
+              </h3>
+              <p className="text-xs text-slate-500 mt-1 max-w-3xl leading-relaxed">
+                Every Negative and Invalid / duplicate lead under one reason: the one that decided it (a Status value, a dashboard entry, or the words of the deciding note). Tap a reason to list its leads.
+              </p>
+            </div>
+            {leadFilterClosedReason !== 'ALL' && (
+              <button
+                type="button"
+                onClick={() => setLeadFilterClosedReason('ALL')}
+                className="text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 px-3 py-1 rounded-xl transition cursor-pointer"
+              >
+                Clear Closed Filter
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+            {(data?.closedReasons || CLOSED_REASON_OPTIONS.map((o) => ({ ...o, count: 0 }))).map((item) => {
+              const isActive = leadFilterClosedReason === item.key;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => {
+                    setLeadFilterStatus('ALL');
+                    setLeadFilterPositiveSubstatus('ALL');
+                    setLeadFilterClosedReason(item.key);
+                    scrollToSection('section-leadlist', 'leadlist');
+                  }}
+                  className={`text-start rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-2 transition cursor-pointer ${
+                    isActive
+                      ? 'bg-rose-50 border-rose-300 ring-2 ring-rose-500/20 shadow-xs'
+                      : 'bg-slate-50/70 hover:bg-white border-slate-200/80 hover:border-[#10457C]/40 hover:shadow-2xs'
+                  }`}
+                >
+                  <span className="text-xs text-slate-700 font-medium leading-snug">
+                    {item.label}
+                  </span>
+                  <span className="text-sm font-extrabold text-slate-900 tabular-nums shrink-0">
+                    {item.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {/* 7. Campaign Performance Matrix */}
@@ -1102,77 +1380,210 @@ export default function SchoolDashboard({
         </div>
 
         {/* 8. Priority Leads to Close (WhatsApp Action Cards) */}
-        <div id="section-positive" className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4 scroll-mt-36">
-          <div className="flex items-center justify-between">
-            <div>
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-                <Flame className="w-3.5 h-3.5 text-emerald-600" />
-                <span>Priority Leads for Follow-Up</span>
-              </h3>
-              <p className="text-[11px] text-slate-400 mt-0.5">
-                Top leads waiting for immediate counselor touch
-              </p>
-            </div>
-            <span className="text-xs font-semibold text-slate-500">
-              {priorityLeads.length} prioritized
-            </span>
-          </div>
+        {(() => {
+          const activeMeta = PRIORITY_FILTER_META[priorityCounterFilter];
+          const isPositiveMode =
+            priorityCounterFilter === 'POSITIVE' ||
+            priorityCounterFilter === 'POSITIVE_INTERESTED' ||
+            priorityCounterFilter === 'POSITIVE_CONVERTED';
+          const normalizedCards =
+            priorityCounterFilter === 'PRIORITY'
+              ? priorityLeads
+              : priorityFilteredLeads.map((l) => {
+                  const digits = (l.phone_normalized || l.phone_raw || '').replace(/\D/g, '');
+                  return {
+                    id: l.id,
+                    parentName: l.parent_name,
+                    phoneRaw: l.phone_raw,
+                    phoneNormalized: l.phone_normalized,
+                    grade: l.grade,
+                    feedbackStatus: l.feedback_status,
+                    pendingSubstatus: l.pending_substatus,
+                    positiveSubstatus: l.positive_substatus,
+                    campaignName: l.campaign_tab,
+                    leadDate: l.lead_date,
+                    lastUpdatedAt: l.last_updated_at,
+                    whatsAppUrl: digits.length >= 7 ? `https://wa.me/${digits}` : null,
+                  };
+                });
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-            {priorityLeads.map((lead) => (
-              <div
-                key={lead.id}
-                onClick={() => setSelectedLeadId(lead.id)}
-                className="bg-slate-50/70 border border-slate-200/70 rounded-2xl p-4 flex flex-col justify-between hover:border-indigo-300 hover:shadow-xs transition cursor-pointer group"
-              >
+          const totalCount =
+            priorityCounterFilter === 'PRIORITY' ? priorityLeads.length : priorityFilterTotal;
+
+          const getPriorityBadgeStyle = (status: string) => {
+            switch (status) {
+              case 'POSITIVE':
+                return 'bg-emerald-100 text-emerald-800';
+              case 'PENDING':
+                return 'bg-sky-100 text-sky-800';
+              case 'NOT_CONTACTED':
+                return 'bg-amber-100 text-amber-800';
+              case 'NEGATIVE':
+                return 'bg-rose-100 text-rose-800';
+              default:
+                return 'bg-slate-200 text-slate-700';
+            }
+          };
+
+          return (
+            <div id="section-positive" className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4 scroll-mt-36">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <h4 className="text-sm font-bold text-slate-900 truncate group-hover:text-indigo-600 transition" dir="auto">
-                      {lead.parentName}
-                    </h4>
-                    <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
-                        lead.feedbackStatus === 'POSITIVE'
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-sky-100 text-sky-800'
-                      }`}
-                    >
-                      {lead.feedbackStatus}
-                    </span>
-                  </div>
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-2">
+                    <Flame className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>Priority Leads for Follow-Up</span>
+                    {priorityCounterFilter !== 'PRIORITY' && (
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border normal-case ${activeMeta.badgeClass}`}>
+                        {activeMeta.label}
+                      </span>
+                    )}
+                  </h3>
                   <p className="text-[11px] text-slate-400 mt-0.5">
-                    {lead.campaignName} {lead.grade ? `· ${lead.grade}` : ''}
+                    {activeMeta.description}
                   </p>
                 </div>
 
-                <div className="mt-4 pt-3 border-t border-slate-200/60 flex items-center justify-between" onClick={(e) => e.stopPropagation()}>
-                  {lead.whatsAppUrl ? (
-                    <a
-                      href={lead.whatsAppUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold shadow-xs transition"
+                <div className="flex items-center gap-2.5">
+                  {priorityCounterFilter !== 'PRIORITY' && (
+                    <button
+                      type="button"
+                      onClick={() => setPriorityCounterFilter('PRIORITY')}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer"
                     >
-                      <MessageCircle className="w-3.5 h-3.5" />
-                      <span>WhatsApp</span>
-                    </a>
-                  ) : (
-                    <span className="text-[11px] text-slate-400">No phone</span>
+                      <RotateCcw className="w-3 h-3" />
+                      Show Top Priority
+                    </button>
                   )}
-                  {lead.phoneRaw && (
-                    <span className="text-[11px] font-mono text-slate-500">{lead.phoneRaw}</span>
-                  )}
+                  <span className="text-xs font-semibold text-slate-500 tabular-nums">
+                    {priorityLoading
+                      ? 'Loading...'
+                      : priorityCounterFilter === 'PRIORITY'
+                      ? `${normalizedCards.length} prioritized`
+                      : totalCount > normalizedCards.length
+                      ? `Showing ${normalizedCards.length} of ${totalCount} leads`
+                      : `${normalizedCards.length} lead${normalizedCards.length === 1 ? '' : 's'}`}
+                  </span>
                 </div>
               </div>
-            ))}
 
-            {priorityLeads.length === 0 && (
-              <div className="col-span-full py-8 text-center text-slate-400 text-xs">
-                Zero priority leads requiring follow-up. All leads have been contacted!
-              </div>
-            )}
-          </div>
-        </div>
+              {/* Sub-category toggle under Positive Leads */}
+              {isPositiveMode && (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {[
+                    {
+                      filter: 'POSITIVE' as PriorityCounterFilter,
+                      label: `All Positive (${kpis?.positiveCount ?? 0})`,
+                    },
+                    {
+                      filter: 'POSITIVE_INTERESTED' as PriorityCounterFilter,
+                      label: `Interested People (${positiveBreakdown?.interested.count ?? 0})`,
+                    },
+                    {
+                      filter: 'POSITIVE_CONVERTED' as PriorityCounterFilter,
+                      label: `Converted People (${positiveBreakdown?.converted.count ?? 0})`,
+                    },
+                  ].map((pill) => {
+                    const active = priorityCounterFilter === pill.filter;
+                    return (
+                      <button
+                        key={pill.filter}
+                        type="button"
+                        onClick={() => setPriorityCounterFilter(pill.filter)}
+                        className={`px-3 py-1 rounded-xl text-[11px] font-semibold transition cursor-pointer ${
+                          active
+                            ? 'bg-emerald-600 text-white shadow-xs'
+                            : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200/80'
+                        }`}
+                      >
+                        {pill.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {priorityLoading ? (
+                <div className="py-10 text-center text-slate-400 text-xs">
+                  Loading {activeMeta.label.toLowerCase()} leads...
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                  {normalizedCards.map((lead) => (
+                    <div
+                      key={lead.id}
+                      onClick={() => setSelectedLeadId(lead.id)}
+                      className="bg-slate-50/70 border border-slate-200/70 rounded-2xl p-4 flex flex-col justify-between hover:border-indigo-300 hover:shadow-xs transition cursor-pointer group"
+                    >
+                      <div>
+                        <div className="flex items-start justify-between gap-2">
+                          <h4 className="text-sm font-bold text-slate-900 truncate group-hover:text-indigo-600 transition" dir="auto">
+                            {lead.parentName}
+                          </h4>
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
+                              lead.feedbackStatus === 'POSITIVE' && lead.positiveSubstatus === 'CONVERTED'
+                                ? 'bg-teal-100 text-teal-800'
+                                : getPriorityBadgeStyle(lead.feedbackStatus)
+                            }`}
+                          >
+                            {lead.feedbackStatus === 'POSITIVE'
+                              ? lead.positiveSubstatus === 'CONVERTED'
+                                ? 'CONVERTED'
+                                : 'INTERESTED'
+                              : lead.feedbackStatus.replace(/_/g, ' ')}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-400 mt-0.5">
+                          {lead.campaignName} {lead.grade ? `· ${lead.grade}` : ''}
+                        </p>
+                      </div>
+
+                      <div className="mt-4 pt-3 border-t border-slate-200/60 flex items-center justify-between" onClick={(e) => e.stopPropagation()}>
+                        {lead.whatsAppUrl ? (
+                          <a
+                            href={lead.whatsAppUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold shadow-xs transition"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" />
+                            <span>WhatsApp</span>
+                          </a>
+                        ) : (
+                          <span className="text-[11px] text-slate-400">No phone</span>
+                        )}
+                        {lead.phoneRaw && (
+                          <span className="text-[11px] font-mono text-slate-500">{lead.phoneRaw}</span>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+
+                  {normalizedCards.length === 0 && (
+                    <div className="col-span-full py-8 text-center text-slate-400 text-xs">
+                      {priorityCounterFilter === 'PRIORITY'
+                        ? 'Zero priority leads requiring follow-up. All leads have been contacted!'
+                        : `No leads found in "${activeMeta.label}" for the selected campaign scope.`}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {priorityCounterFilter !== 'PRIORITY' && totalCount > normalizedCards.length && (
+                <div className="pt-2 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => handleFilterStatus(activeMeta.statusParam || 'ALL', activeMeta.positiveSubParam || 'ALL')}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-700 cursor-pointer"
+                  >
+                    <span>View all {totalCount} leads in Master Lead Directory</span>
+                    <ArrowUpRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {/* 9. Recent Follow-Up Activity & Counselor Notes Stream (Replaces legacy intake trend) */}
         <div id="section-activity" className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4 scroll-mt-36">
@@ -1292,7 +1703,11 @@ export default function SchoolDashboard({
           <MasterLeadList
             selectedCampaignId={selectedCampaignId}
             selectedStatus={leadFilterStatus}
+            selectedPositiveSubstatus={leadFilterPositiveSubstatus}
+            selectedClosedReason={leadFilterClosedReason}
+            onClearClosedReason={() => setLeadFilterClosedReason('ALL')}
             tenantId={effectiveTenantId}
+            isSuperAdmin={isSuperAdmin}
             onSelectLead={(id) => setSelectedLeadId(id)}
             onOpenCsvImport={isSuperAdmin ? () => setIsCsvModalOpen(true) : undefined}
             refreshTrigger={refreshLeadsCounter}
@@ -1335,6 +1750,7 @@ export default function SchoolDashboard({
       <LeadDrawer
         leadId={selectedLeadId}
         tenantId={effectiveTenantId}
+        isSuperAdmin={isSuperAdmin}
         onClose={() => setSelectedLeadId(null)}
         onLeadUpdated={() => {
           fetchData(selectedCampaignId, true);

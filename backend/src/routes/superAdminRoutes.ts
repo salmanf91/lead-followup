@@ -17,6 +17,41 @@ function formatAdminUserRow(row: any) {
   };
 }
 
+function sanitizeTenantRow(row: any) {
+  if (!row) return row;
+  const excelCfg = row.excel_config && typeof row.excel_config === 'object' ? row.excel_config : {};
+  const { msClientSecretEnc, ...safeExcelCfg } = excelCfg;
+  return {
+    ...row,
+    excel_config: {
+      ...safeExcelCfg,
+      hasClientSecret: Boolean(msClientSecretEnc),
+    },
+  };
+}
+
+function buildExcelConfigPayload(input: any, existing?: any) {
+  const prev = existing && typeof existing === 'object' ? existing : {};
+  const src = input && typeof input === 'object' ? input : {};
+  const next: Record<string, any> = {
+    shareUrl: typeof src.shareUrl === 'string' && src.shareUrl.trim() ? src.shareUrl.trim() : null,
+    driveId: typeof src.driveId === 'string' && src.driveId.trim() ? src.driveId.trim() : null,
+    itemId: typeof src.itemId === 'string' && src.itemId.trim() ? src.itemId.trim() : null,
+    userEmail: typeof src.userEmail === 'string' && src.userEmail.trim() ? src.userEmail.trim() : null,
+    filePath: typeof src.filePath === 'string' && src.filePath.trim() ? src.filePath.trim() : null,
+    msTenantId: typeof src.msTenantId === 'string' && src.msTenantId.trim() ? src.msTenantId.trim() : null,
+    msClientId: typeof src.msClientId === 'string' && src.msClientId.trim() ? src.msClientId.trim() : null,
+  };
+  if (typeof src.msClientSecret === 'string' && src.msClientSecret.trim().length > 0) {
+    next.msClientSecretEnc = encryptPassword(src.msClientSecret.trim());
+  } else if (src.clearClientSecret === true) {
+    next.msClientSecretEnc = null;
+  } else if (prev.msClientSecretEnc) {
+    next.msClientSecretEnc = prev.msClientSecretEnc;
+  }
+  return next;
+}
+
 export const superAdminRouter = Router();
 
 /**
@@ -49,10 +84,108 @@ superAdminRouter.get('/tenants', async (_req: Request, res: Response): Promise<v
        FROM tenants t
        ORDER BY t.created_at DESC`
     );
-    res.json(result.rows);
+    res.json(result.rows.map(sanitizeTenantRow));
   } catch (error) {
     console.error('[SuperAdmin] Error fetching tenants:', error);
     res.status(500).json({ error: 'Failed to fetch tenants' });
+  }
+});
+
+/**
+ * GET /api/super-admin/analytics/daily-leads
+ * Returns total lead counts, unclear/missing-date counts, and dense calendar-day intake series
+ * across all non-archived clients or a specific client.
+ */
+superAdminRouter.get('/analytics/daily-leads', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const rawTenantId = typeof req.query.tenantId === 'string' ? req.query.tenantId.trim() : 'ALL';
+    const isAll = !rawTenantId || rawTenantId.toUpperCase() === 'ALL';
+    const requestedDays = parseInt(String(req.query.days || '31'), 10);
+    const windowDays = Math.min(90, Math.max(7, Number.isFinite(requestedDays) ? requestedDays : 31));
+
+    const whereClause = isAll ? `t.status <> 'ARCHIVED'` : `l.tenant_id = $1`;
+    const params = isAll ? [] : [rawTenantId];
+
+    const summaryRes = await query(
+      `SELECT
+         COUNT(*)::int AS total_leads,
+         COUNT(*) FILTER (WHERE l.lead_date IS NOT NULL)::int AS dated_leads,
+         COUNT(*) FILTER (WHERE l.lead_date IS NULL)::int AS unclear_date_count,
+         MIN(l.lead_date)::text AS min_date,
+         MAX(l.lead_date)::text AS max_date
+       FROM leads l
+       JOIN tenants t ON t.id = l.tenant_id
+       WHERE ${whereClause}`,
+      params
+    );
+
+    const summary = summaryRes.rows[0] || {};
+    const totalLeads = Number(summary.total_leads || 0);
+    const datedLeadsCount = Number(summary.dated_leads || 0);
+    const unclearDateCount = Number(summary.unclear_date_count || 0);
+    const maxDateStr = summary.max_date ? String(summary.max_date).slice(0, 10) : null;
+    const minDateStr = summary.min_date ? String(summary.min_date).slice(0, 10) : null;
+
+    if (!maxDateStr || datedLeadsCount === 0) {
+      res.json({
+        totalLeads,
+        datedLeadsCount,
+        unclearDateCount,
+        series: [],
+      });
+      return;
+    }
+
+    const endDate = new Date(`${maxDateStr}T00:00:00Z`);
+    const candidateStart = new Date(endDate);
+    candidateStart.setUTCDate(candidateStart.getUTCDate() - (windowDays - 1));
+    const minDate = minDateStr ? new Date(`${minDateStr}T00:00:00Z`) : candidateStart;
+    const startDate = minDate > candidateStart ? minDate : candidateStart;
+
+    const startStr = startDate.toISOString().slice(0, 10);
+    const endStr = endDate.toISOString().slice(0, 10);
+
+    const dailyParams = isAll ? [startStr, endStr] : [rawTenantId, startStr, endStr];
+    const dailyWhere = isAll
+      ? `t.status <> 'ARCHIVED' AND l.lead_date BETWEEN $1::date AND $2::date`
+      : `l.tenant_id = $1 AND l.lead_date BETWEEN $2::date AND $3::date`;
+
+    const dailyRes = await query(
+      `SELECT l.lead_date::text AS day, COUNT(*)::int AS count
+       FROM leads l
+       JOIN tenants t ON t.id = l.tenant_id
+       WHERE ${dailyWhere}
+       GROUP BY l.lead_date
+       ORDER BY l.lead_date ASC`,
+      dailyParams
+    );
+
+    const countMap = new Map<string, number>();
+    for (const row of dailyRes.rows) {
+      const dayKey = String(row.day).slice(0, 10);
+      countMap.set(dayKey, Number(row.count || 0));
+    }
+
+    const series: Array<{ date: string; count: number }> = [];
+    const cursor = new Date(startDate);
+    while (cursor <= endDate) {
+      const iso = cursor.toISOString().slice(0, 10);
+      series.push({
+        date: iso,
+        count: countMap.get(iso) || 0,
+      });
+      cursor.setUTCDate(cursor.getUTCDate() + 1);
+    }
+
+    res.json({
+      totalLeads,
+      datedLeadsCount,
+      unclearDateCount,
+      series,
+    });
+  } catch (error) {
+    console.error('[SuperAdmin] Error computing daily leads analytics:', error);
+    res.status(500).json({ error: 'Failed to load daily lead analytics' });
   }
 });
 
@@ -75,7 +208,7 @@ superAdminRouter.get('/tenants/:id', async (req: Request, res: Response): Promis
       res.status(404).json({ error: 'Tenant not found' });
       return;
     }
-    res.json(result.rows[0]);
+    res.json(sanitizeTenantRow(result.rows[0]));
   } catch (error) {
     console.error('[SuperAdmin] Error fetching tenant:', error);
     res.status(500).json({ error: 'Failed to fetch tenant' });
@@ -98,9 +231,16 @@ superAdminRouter.post('/tenants', async (req: Request, res: Response): Promise<v
         ? body.primaryColor
         : '#1E3A8A';
     const timezone = typeof body.timezone === 'string' && body.timezone.trim() ? body.timezone.trim() : 'Asia/Riyadh';
-    const dataMode = body.dataMode === 'NATIVE_ONLY' ? 'NATIVE_ONLY' : 'HYBRID_SHEET';
+    const dataMode =
+      body.dataMode === 'NATIVE_ONLY'
+        ? 'NATIVE_ONLY'
+        : body.dataMode === 'MICROSOFT_EXCEL'
+        ? 'MICROSOFT_EXCEL'
+        : 'HYBRID_SHEET';
     const googleSheetId =
       typeof body.googleSheetId === 'string' && body.googleSheetId.trim() ? body.googleSheetId.trim() : null;
+    const excelConfig =
+      dataMode === 'MICROSOFT_EXCEL' ? buildExcelConfigPayload(body.excelConfig) : {};
     const enableSheetWriteback = Boolean(body.enableSheetWriteback);
     const keywordRules = body.keywordRules && typeof body.keywordRules === 'object' ? body.keywordRules : {};
     const status = body.status === 'SUSPENDED' ? 'SUSPENDED' : 'ACTIVE';
@@ -134,8 +274,8 @@ superAdminRouter.post('/tenants', async (req: Request, res: Response): Promise<v
       `INSERT INTO tenants (
         name, slug, dashboard_title, logo_url, primary_color, timezone,
         data_mode, google_sheet_id, enable_sheet_writeback, keyword_rules,
-        status, plan_type, renewal_date, admin_notes
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+        status, plan_type, renewal_date, admin_notes, excel_config
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
       RETURNING *`,
       [
         name,
@@ -152,10 +292,11 @@ superAdminRouter.post('/tenants', async (req: Request, res: Response): Promise<v
         planType,
         renewalDate,
         adminNotes,
+        JSON.stringify(excelConfig),
       ]
     );
 
-    const createdTenant = tenantResult.rows[0];
+    const createdTenant = sanitizeTenantRow(tenantResult.rows[0]);
 
     // Optionally provision initial SCHOOL_ADMIN if supplied
     let initialAdminUser = null;
@@ -209,8 +350,8 @@ superAdminRouter.patch('/tenants/:id', async (req: Request, res: Response): Prom
     const tenantId = req.params.id;
     const body = req.body || {};
 
-    // Check tenant exists
-    const existing = await query('SELECT id FROM tenants WHERE id = $1', [tenantId]);
+    // Check tenant exists (include excel_config so updates preserve existing encrypted secret)
+    const existing = await query('SELECT id, excel_config FROM tenants WHERE id = $1', [tenantId]);
     if (existing.rows.length === 0) {
       res.status(404).json({ error: 'Tenant not found' });
       return;
@@ -258,13 +399,17 @@ superAdminRouter.patch('/tenants/:id', async (req: Request, res: Response): Prom
       fields.push(`timezone = $${idx++}`);
       values.push(body.timezone.trim());
     }
-    if (body.dataMode === 'HYBRID_SHEET' || body.dataMode === 'NATIVE_ONLY') {
+    if (body.dataMode === 'HYBRID_SHEET' || body.dataMode === 'MICROSOFT_EXCEL' || body.dataMode === 'NATIVE_ONLY') {
       fields.push(`data_mode = $${idx++}`);
       values.push(body.dataMode);
     }
     if (body.googleSheetId !== undefined) {
       fields.push(`google_sheet_id = $${idx++}`);
       values.push(typeof body.googleSheetId === 'string' && body.googleSheetId.trim() ? body.googleSheetId.trim() : null);
+    }
+    if (body.excelConfig !== undefined && typeof body.excelConfig === 'object') {
+      fields.push(`excel_config = $${idx++}`);
+      values.push(JSON.stringify(buildExcelConfigPayload(body.excelConfig, existing.rows[0].excel_config)));
     }
     if (body.enableSheetWriteback !== undefined) {
       fields.push(`enable_sheet_writeback = $${idx++}`);
@@ -306,7 +451,7 @@ superAdminRouter.patch('/tenants/:id', async (req: Request, res: Response): Prom
 
     const result = await query<Tenant>(updateQuery, values);
     dashboardCache.invalidate(tenantId);
-    res.json(result.rows[0]);
+    res.json(sanitizeTenantRow(result.rows[0]));
   } catch (error) {
     console.error('[SuperAdmin] Error updating tenant:', error);
     res.status(500).json({ error: 'Failed to update tenant' });
@@ -505,14 +650,23 @@ superAdminRouter.post('/tenants/:id/sync-now', async (req: Request, res: Respons
     }
 
     const tenant = tenantRes.rows[0];
-    if (tenant.data_mode !== 'HYBRID_SHEET') {
+    if (tenant.data_mode !== 'HYBRID_SHEET' && tenant.data_mode !== 'MICROSOFT_EXCEL') {
       res.status(400).json({ error: 'Tenant is configured as NATIVE_ONLY mode' });
       return;
     }
 
-    if (!tenant.google_sheet_id) {
+    if (tenant.data_mode === 'HYBRID_SHEET' && !tenant.google_sheet_id) {
       res.status(400).json({ error: 'Tenant does not have a Google Sheet ID configured' });
       return;
+    }
+
+    if (tenant.data_mode === 'MICROSOFT_EXCEL') {
+      const cfg = tenant.excel_config || {};
+      const hasTarget = Boolean(cfg.shareUrl) || Boolean(cfg.driveId && cfg.itemId) || Boolean(cfg.userEmail && cfg.filePath);
+      if (!hasTarget) {
+        res.status(400).json({ error: 'Tenant does not have a Microsoft Excel workbook link or path configured' });
+        return;
+      }
     }
 
     try {

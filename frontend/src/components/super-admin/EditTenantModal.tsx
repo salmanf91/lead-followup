@@ -12,8 +12,9 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { updateTenant } from '../../lib/api';
-import { TenantRecord } from '../../types';
+import { TenantRecord, TenantDataMode, ExcelConfig } from '../../types';
 import GoogleSheetNoticeBoard from '../common/GoogleSheetNoticeBoard';
+import MicrosoftExcelFields from '../common/MicrosoftExcelFields';
 
 interface Props {
   tenant: TenantRecord;
@@ -49,8 +50,9 @@ export default function EditTenantModal({ tenant, isOpen, onClose, onUpdated }: 
   const [primaryColor, setPrimaryColor] = useState(tenant.primary_color || '#1E3A8A');
   const [timezone, setTimezone] = useState(tenant.timezone || 'Asia/Riyadh');
   const [status, setStatus] = useState<'ACTIVE' | 'SUSPENDED' | 'ARCHIVED'>(tenant.status);
-  const [dataMode, setDataMode] = useState<'HYBRID_SHEET' | 'NATIVE_ONLY'>(tenant.data_mode);
+  const [dataMode, setDataMode] = useState<TenantDataMode>(tenant.data_mode);
   const [googleSheetId, setGoogleSheetId] = useState(tenant.google_sheet_id || '');
+  const [excelConfig, setExcelConfig] = useState<ExcelConfig>(tenant.excel_config || {});
   const [enableSheetWriteback, setEnableSheetWriteback] = useState(tenant.enable_sheet_writeback);
   const [planType, setPlanType] = useState<'ONE_TIME' | 'ANNUAL'>(tenant.plan_type);
   const [renewalDate, setRenewalDate] = useState(
@@ -78,6 +80,7 @@ export default function EditTenantModal({ tenant, isOpen, onClose, onUpdated }: 
         status,
         dataMode,
         googleSheetId: dataMode === 'HYBRID_SHEET' ? googleSheetId.trim() || null : null,
+        excelConfig: dataMode === 'MICROSOFT_EXCEL' ? excelConfig : undefined,
         enableSheetWriteback,
         planType,
         renewalDate: renewalDate || null,
@@ -88,7 +91,7 @@ export default function EditTenantModal({ tenant, isOpen, onClose, onUpdated }: 
       onUpdated(updated);
       onClose();
     } catch (err: any) {
-      setError(err.message || 'Failed to update school tenant');
+      setError(err.message || 'Failed to update client');
     } finally {
       setLoading(false);
     }
@@ -104,7 +107,7 @@ export default function EditTenantModal({ tenant, isOpen, onClose, onUpdated }: 
               <SlidersHorizontal className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-slate-900">Edit School: {tenant.name}</h2>
+              <h2 className="text-base font-bold text-slate-900">Edit Client: {tenant.name}</h2>
               <p className="text-xs text-slate-500 font-mono">
                 Subdomain slug: <span className="text-indigo-600 font-semibold">{tenant.slug}</span>
               </p>
@@ -135,7 +138,7 @@ export default function EditTenantModal({ tenant, isOpen, onClose, onUpdated }: 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  School Name <span className="text-red-500">*</span>
+                  Client Name <span className="text-red-500">*</span>
                 </label>
                 <input
                   type="text"
@@ -189,7 +192,7 @@ export default function EditTenantModal({ tenant, isOpen, onClose, onUpdated }: 
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Logo URL</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Client Logo URL</label>
                 <input
                   type="url"
                   value={logoUrl}
@@ -260,11 +263,12 @@ export default function EditTenantModal({ tenant, isOpen, onClose, onUpdated }: 
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">Data Mode</label>
                 <select
                   value={dataMode}
-                  onChange={(e) => setDataMode(e.target.value as any)}
+                  onChange={(e) => setDataMode(e.target.value as TenantDataMode)}
                   className="w-full px-3.5 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 focus:outline-none transition"
                 >
-                  <option value="HYBRID_SHEET">HYBRID_SHEET</option>
-                  <option value="NATIVE_ONLY">NATIVE_ONLY</option>
+                  <option value="HYBRID_SHEET">Google Sheets Live Sync (HYBRID_SHEET)</option>
+                  <option value="MICROSOFT_EXCEL">Microsoft Excel Live Sync (OneDrive / SharePoint)</option>
+                  <option value="NATIVE_ONLY">Direct / CSV Only (NATIVE_ONLY)</option>
                 </select>
               </div>
 
@@ -285,7 +289,15 @@ export default function EditTenantModal({ tenant, isOpen, onClose, onUpdated }: 
               <GoogleSheetNoticeBoard variant="modal" defaultOpen={false} />
             )}
 
-            {dataMode === 'HYBRID_SHEET' && (
+            {dataMode === 'MICROSOFT_EXCEL' && (
+              <MicrosoftExcelFields
+                excelConfig={excelConfig}
+                onChange={setExcelConfig}
+                showSecretConfiguredNotice
+              />
+            )}
+
+            {(dataMode === 'HYBRID_SHEET' || dataMode === 'MICROSOFT_EXCEL') && (
               <label className="flex items-center gap-2 cursor-pointer p-2.5 rounded-xl bg-slate-50 border border-slate-200/70 hover:bg-slate-100/60 transition">
                 <input
                   type="checkbox"
@@ -294,7 +306,7 @@ export default function EditTenantModal({ tenant, isOpen, onClose, onUpdated }: 
                   className="w-4 h-4 text-indigo-600 rounded border-slate-300 focus:ring-indigo-500"
                 />
                 <span className="text-xs text-slate-700 font-medium">
-                  Enable Sheet Writeback (Push counselor follow-up changes back to Google Sheet)
+                  Enable Sheet Writeback (Push follow-up notes back to live sheet)
                 </span>
               </label>
             )}

@@ -1,17 +1,33 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { LeadRecord, LeadNote } from '../../types';
+import { LeadRecord, LeadNote, CLOSED_REASON_OPTIONS, CLOSED_REASON_LABELS } from '../../types';
 import { getLeadDetails, addLeadNote } from '../../lib/api';
 
 interface LeadDrawerProps {
   leadId: string | null;
   tenantId?: string;
+  isSuperAdmin?: boolean;
   onClose: () => void;
   onLeadUpdated: () => void;
 }
 
-export default function LeadDrawer({ leadId, tenantId, onClose, onLeadUpdated }: LeadDrawerProps) {
+const INTERNAL_AD_META_KEYS = new Set([
+  'ad name',
+  'ad id',
+  'adset name',
+  'ad set name',
+  'adset id',
+  'ad set id',
+  'campaign name',
+  'campaign id',
+  'form name',
+  'form id',
+  'platform',
+  'inbox url',
+]);
+
+export default function LeadDrawer({ leadId, tenantId, isSuperAdmin = false, onClose, onLeadUpdated }: LeadDrawerProps) {
   const [lead, setLead] = useState<LeadRecord | null>(null);
   const [notes, setNotes] = useState<LeadNote[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -21,6 +37,8 @@ export default function LeadDrawer({ leadId, tenantId, onClose, onLeadUpdated }:
   const [stage, setStage] = useState<number>(1);
   const [feedbackStatus, setFeedbackStatus] = useState<string>('PENDING');
   const [pendingSubstatus, setPendingSubstatus] = useState<string>('MSG_NO_REPLY');
+  const [positiveSubstatus, setPositiveSubstatus] = useState<'INTERESTED' | 'CONVERTED'>('INTERESTED');
+  const [closedReason, setClosedReason] = useState<string>('NOT_INTERESTED');
   const [noteText, setNoteText] = useState<string>('');
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -41,6 +59,11 @@ export default function LeadDrawer({ leadId, tenantId, onClose, onLeadUpdated }:
         setNotes(data.notes || []);
         setFeedbackStatus(data.lead.feedback_status || 'PENDING');
         setPendingSubstatus(data.lead.pending_substatus || 'MSG_NO_REPLY');
+        setPositiveSubstatus(data.lead.positive_substatus === 'CONVERTED' ? 'CONVERTED' : 'INTERESTED');
+        setClosedReason(
+          data.lead.closed_reason ||
+            (data.lead.feedback_status === 'INVALID_DUPLICATE' ? 'DUPLICATE_OR_REPEAT' : 'NOT_INTERESTED')
+        );
         // Default next stage = highest stage + 1 (max 5)
         const maxStage = (data.notes || []).reduce((max, n) => Math.max(max, n.stage), 0);
         setStage(Math.min(5, Math.max(1, maxStage + 1)));
@@ -70,11 +93,14 @@ export default function LeadDrawer({ leadId, tenantId, onClose, onLeadUpdated }:
     setSubmitting(true);
     setSubmitError(null);
     try {
+      const isClosedStatus = feedbackStatus === 'NEGATIVE' || feedbackStatus === 'INVALID_DUPLICATE';
       const res = await addLeadNote(leadId, {
         stage,
         noteText: noteText.trim(),
         feedbackStatus,
         pendingSubstatus: feedbackStatus === 'PENDING' ? pendingSubstatus : undefined,
+        positiveSubstatus: feedbackStatus === 'POSITIVE' ? positiveSubstatus : undefined,
+        closedReason: isClosedStatus ? closedReason : undefined,
         ...(tenantId ? { tenantId } : {}),
       });
 
@@ -93,18 +119,36 @@ export default function LeadDrawer({ leadId, tenantId, onClose, onLeadUpdated }:
     }
   };
 
-  const getStatusBadge = (status: string) => {
+  const getStatusBadge = (status: string, posSub?: string | null, reason?: string | null) => {
     switch (status) {
       case 'POSITIVE':
-        return <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">Positive</span>;
+        return (
+          <span
+            className={`px-2.5 py-1 text-xs font-semibold rounded-full border ${
+              posSub === 'CONVERTED'
+                ? 'bg-teal-50 text-teal-800 border-teal-300'
+                : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+            }`}
+          >
+            Positive · {posSub === 'CONVERTED' ? 'Converted' : 'Interested'}
+          </span>
+        );
       case 'PENDING':
         return <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-amber-50 text-amber-700 border border-amber-200">Pending</span>;
       case 'NEGATIVE':
-        return <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-rose-50 text-rose-700 border border-rose-200">Negative</span>;
+        return (
+          <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-rose-50 text-rose-700 border border-rose-200">
+            Negative{reason && CLOSED_REASON_LABELS[reason] ? ` · ${CLOSED_REASON_LABELS[reason]}` : ''}
+          </span>
+        );
       case 'NOT_CONTACTED':
         return <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-slate-100 text-slate-700 border border-slate-200">Not Contacted</span>;
       case 'INVALID_DUPLICATE':
-        return <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-purple-50 text-purple-700 border border-purple-200">Invalid / Duplicate</span>;
+        return (
+          <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-purple-50 text-purple-700 border border-purple-200">
+            Invalid / Dup{reason && CLOSED_REASON_LABELS[reason] ? ` · ${CLOSED_REASON_LABELS[reason]}` : ''}
+          </span>
+        );
       default:
         return <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-slate-100 text-slate-700">{status}</span>;
     }
@@ -128,7 +172,7 @@ export default function LeadDrawer({ leadId, tenantId, onClose, onLeadUpdated }:
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Lead Details & History</span>
-                {lead && getStatusBadge(lead.feedback_status)}
+                {lead && getStatusBadge(lead.feedback_status, lead.positive_substatus, lead.closed_reason)}
               </div>
               <h2 className="text-xl font-bold text-slate-900 mt-1" dir="auto">
                 {loading ? 'Loading...' : lead?.parent_name || 'Lead Details'}
@@ -212,54 +256,65 @@ export default function LeadDrawer({ leadId, tenantId, onClose, onLeadUpdated }:
                 </div>
 
                 {/* Dynamic Campaign Questions & Sheet Custom Fields */}
-                {lead.custom_fields && Object.keys(lead.custom_fields).length > 0 && (
-                  <div className="bg-white border border-slate-200/90 rounded-xl p-4 space-y-3 shadow-2xs">
-                    <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                      <h3 className="text-xs font-bold uppercase tracking-wider text-[#10457C]">
-                        Campaign Questions & Sheet Fields
-                      </h3>
-                      <span className="text-[10px] font-semibold text-slate-400">
-                        {Object.keys(lead.custom_fields).length} fields
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                      {Object.entries(lead.custom_fields).map(([fieldKey, rawVal]) => {
-                        const val = String(rawVal || '').trim();
-                        if (!val) return null;
-                        const isUrl = /^https?:\/\//i.test(val);
-                        const isEmail = !isUrl && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val);
-                        return (
-                          <div key={fieldKey} className="bg-slate-50/80 border border-slate-200/60 rounded-lg p-2.5">
-                            <span className="text-[10px] font-semibold text-slate-500 block mb-0.5">
-                              {fieldKey}
-                            </span>
-                            {isUrl ? (
-                              <a
-                                href={val}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="text-[#10457C] font-medium hover:underline break-all"
-                              >
-                                Open Link ↗
-                              </a>
-                            ) : isEmail ? (
-                              <a
-                                href={`mailto:${val}`}
-                                className="text-[#10457C] font-medium hover:underline break-all"
-                              >
-                                {val}
-                              </a>
-                            ) : (
-                              <span className="font-semibold text-slate-800 break-words">
-                                {val.replace(/_/g, ' ')}
+                {(() => {
+                  const entries = Object.entries(lead.custom_fields || {}).filter(([fieldKey, rawVal]) => {
+                    const val = String(rawVal || '').trim();
+                    if (!val) return false;
+                    if (!isSuperAdmin) {
+                      const normKey = fieldKey.toLowerCase().replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
+                      if (INTERNAL_AD_META_KEYS.has(normKey)) return false;
+                    }
+                    return true;
+                  });
+                  if (entries.length === 0) return null;
+                  return (
+                    <div className="bg-white border border-slate-200/90 rounded-xl p-4 space-y-3 shadow-2xs">
+                      <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                        <h3 className="text-xs font-bold uppercase tracking-wider text-[#10457C]">
+                          Campaign Questions & Sheet Fields
+                        </h3>
+                        <span className="text-[10px] font-semibold text-slate-400">
+                          {entries.length} fields
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                        {entries.map(([fieldKey, rawVal]) => {
+                          const val = String(rawVal || '').trim();
+                          const isUrl = /^https?:\/\//i.test(val);
+                          const isEmail = !isUrl && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val);
+                          return (
+                            <div key={fieldKey} className="bg-slate-50/80 border border-slate-200/60 rounded-lg p-2.5">
+                              <span className="text-[10px] font-semibold text-slate-500 block mb-0.5">
+                                {fieldKey}
                               </span>
-                            )}
-                          </div>
-                        );
-                      })}
+                              {isUrl ? (
+                                <a
+                                  href={val}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-[#10457C] font-medium hover:underline break-all"
+                                >
+                                  Open Link ↗
+                                </a>
+                              ) : isEmail ? (
+                                <a
+                                  href={`mailto:${val}`}
+                                  className="text-[#10457C] font-medium hover:underline break-all"
+                                >
+                                  {val}
+                                </a>
+                              ) : (
+                                <span className="font-semibold text-slate-800 break-words">
+                                  {val.replace(/_/g, ' ')}
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
-                  </div>
-                )}
+                  );
+                })()}
 
                 {/* Follow-up Notes Timeline */}
                 <div>
@@ -357,6 +412,41 @@ export default function LeadDrawer({ leadId, tenantId, onClose, onLeadUpdated }:
                         </select>
                       </div>
                     </div>
+
+                    {feedbackStatus === 'POSITIVE' && (
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Positive Lead Category
+                        </label>
+                        <select
+                          value={positiveSubstatus}
+                          onChange={(e) => setPositiveSubstatus(e.target.value as 'INTERESTED' | 'CONVERTED')}
+                          className="w-full text-xs rounded-lg border border-emerald-300 py-1.5 px-2.5 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                        >
+                          <option value="INTERESTED">Interested People (Shown interest in admission)</option>
+                          <option value="CONVERTED">Converted People (Completed admission process)</option>
+                        </select>
+                      </div>
+                    )}
+
+                    {(feedbackStatus === 'NEGATIVE' || feedbackStatus === 'INVALID_DUPLICATE') && (
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Reason for Closed Lead
+                        </label>
+                        <select
+                          value={closedReason}
+                          onChange={(e) => setClosedReason(e.target.value)}
+                          className="w-full text-xs rounded-lg border border-rose-300 py-1.5 px-2.5 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-rose-500"
+                        >
+                          {CLOSED_REASON_OPTIONS.map((opt) => (
+                            <option key={opt.key} value={opt.key}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
 
                     {feedbackStatus === 'PENDING' && (
                       <div>

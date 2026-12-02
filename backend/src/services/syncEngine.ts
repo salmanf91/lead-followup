@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { query } from '../db/index.js';
 import { ISheetReader, defaultSheetsService } from './googleSheetsService.js';
+import { MicrosoftExcelService } from './microsoftExcelService.js';
 import { normalizePhone } from './phoneNormalizer.js';
 import { parseDate, parseFollowUpCell, classifyLeadStatus } from './sheetParser.js';
 import { invalidateTenantDashboardCache } from './dashboardCache.js';
@@ -46,6 +47,7 @@ const HEADER_SCORE_TOKENS = [
   'follow up',
   'followup',
   'folow up',
+  'follwup',
   'email',
   'city',
   'date',
@@ -166,9 +168,29 @@ function mapHeaders(rawHeaders: string[]) {
     feedbackIdx = headers.findIndex((h) => h.includes('feedback') || h.includes('remark') || h.includes('status'));
   }
 
-  const followup1Idx = headers.findIndex((h) => /fol{1,2}ow[\s_-]*up[\s_-]*-?[\s_-]*1|followup\s*-?\s*1|متابعة\s*1/i.test(h));
-  const followup2Idx = headers.findIndex((h) => /fol{1,2}ow[\s_-]*up[\s_-]*-?[\s_-]*2|followup\s*-?\s*2|interview|متابعة\s*2/i.test(h));
-  const followup3Idx = headers.findIndex((h) => /fol{1,2}ow[\s_-]*up[\s_-]*-?[\s_-]*3|followup\s*-?\s*3|متابعة\s*3/i.test(h));
+  let followup1Idx = headers.findIndex((h) => /fol{1,2}o?w[\s_-]*u?p+[\s_-]*-?[\s_-]*1\b|متابعة\s*1/i.test(h));
+  let followup2Idx = headers.findIndex((h) => /fol{1,2}o?w[\s_-]*u?p+[\s_-]*-?[\s_-]*2\b|interview|متابعة\s*2/i.test(h));
+  let followup3Idx = headers.findIndex((h) => /fol{1,2}o?w[\s_-]*u?p+[\s_-]*-?[\s_-]*3\b|متابعة\s*3/i.test(h));
+
+  // Fallback for unnumbered follow-up columns (e.g. "follwup ", "Follow up", "Follow-up Notes")
+  const unnumberedFollowups = headers
+    .map((h, idx) => ({ h, idx }))
+    .filter(
+      ({ h, idx }) =>
+        idx !== followup1Idx &&
+        idx !== followup2Idx &&
+        idx !== followup3Idx &&
+        idx !== feedbackIdx &&
+        !/status/i.test(h) &&
+        /\bfol{1,2}o?w[\s_-]*u?p+\b/i.test(h)
+    )
+    .map((item) => item.idx);
+
+  for (const idx of unnumberedFollowups) {
+    if (followup1Idx === -1) followup1Idx = idx;
+    else if (followup2Idx === -1) followup2Idx = idx;
+    else if (followup3Idx === -1) followup3Idx = idx;
+  }
 
   return {
     headers,
@@ -336,7 +358,7 @@ function extractRowFields(
  */
 export async function syncTenant(
   tenantId: string,
-  sheetReader: ISheetReader = defaultSheetsService
+  sheetReader?: ISheetReader
 ): Promise<SyncResult> {
   if (activeSyncs.has(tenantId)) {
     throw new Error('Sync already in progress for this tenant');
@@ -356,18 +378,34 @@ export async function syncTenant(
       throw new Error(`Cannot sync inactive or suspended tenant (${tenant.status})`);
     }
 
-    if (tenant.data_mode !== 'HYBRID_SHEET') {
-      throw new Error(`Tenant data mode is ${tenant.data_mode}; Google Sheet sync is disabled`);
-    }
+    let activeReader: ISheetReader;
+    let sheetTarget: string;
 
-    if (!tenant.google_sheet_id) {
-      throw new Error('Google Sheet ID is not configured for this tenant');
+    if (tenant.data_mode === 'MICROSOFT_EXCEL') {
+      const excelCfg = tenant.excel_config || {};
+      const hasTarget =
+        Boolean(excelCfg.shareUrl) ||
+        Boolean(excelCfg.driveId && excelCfg.itemId) ||
+        Boolean(excelCfg.userEmail && excelCfg.filePath);
+      if (!hasTarget) {
+        throw new Error('Microsoft Excel workbook location is not configured for this tenant');
+      }
+      activeReader = sheetReader || new MicrosoftExcelService(excelCfg);
+      sheetTarget = JSON.stringify(excelCfg);
+    } else if (tenant.data_mode === 'HYBRID_SHEET') {
+      if (!tenant.google_sheet_id) {
+        throw new Error('Google Sheet ID is not configured for this tenant');
+      }
+      activeReader = sheetReader || defaultSheetsService;
+      sheetTarget = tenant.google_sheet_id;
+    } else {
+      throw new Error(`Tenant data mode is ${tenant.data_mode}; automated sheet sync is disabled`);
     }
 
     // 2. Discover spreadsheet tabs dynamically
-    const tabNames = await sheetReader.getSpreadsheetTabs(tenant.google_sheet_id);
+    const tabNames = await activeReader.getSpreadsheetTabs(sheetTarget);
     if (!tabNames || tabNames.length === 0) {
-      throw new Error('Spreadsheet has no valid sheets/tabs to import');
+      throw new Error('Workbook has no valid sheets/tabs to import');
     }
 
     let totalLeadsProcessed = 0;
@@ -387,14 +425,23 @@ export async function syncTenant(
       const campaignId = campaignRes.rows[0].id;
 
       // 3. Read tab rows
-      const rows = await sheetReader.getSheetData(tenant.google_sheet_id, tabName);
+      const rows = await activeReader.getSheetData(sheetTarget, tabName);
       if (!rows || rows.length < 2) {
-        continue; // Empty tab or header only
+        // Tab is empty or header-only: prune any previously sheet-synced leads for this campaign
+        await query(
+          `DELETE FROM leads
+           WHERE tenant_id = $1
+             AND campaign_id = $2
+             AND external_row_hash IS NOT NULL`,
+          [tenantId, campaignId]
+        );
+        continue;
       }
 
       // Smart header detection (handles pre-header or title rows)
       const headerRowIndex = detectHeaderRowIndex(rows);
       const mapping = mapHeaders(rows[headerRowIndex]);
+      const activeRowHashes: string[] = [];
 
       // 4. Process every non-header row (including rows before a misplaced header)
       for (let r = 0; r < rows.length; r++) {
@@ -426,6 +473,7 @@ export async function syncTenant(
           .createHash('sha256')
           .update(`${tenantId}:${tabName}:${sheetRowNumber}`)
           .digest('hex');
+        activeRowHashes.push(rowFingerprint);
 
         // Parse individual notes from Followup 1/2/3
         const notes = [
@@ -435,10 +483,11 @@ export async function syncTenant(
         ];
 
         // Status classification
-        const { feedbackStatus, pendingSubstatus } = classifyLeadStatus(
+        const { feedbackStatus, pendingSubstatus, positiveSubstatus, closedReason } = classifyLeadStatus(
           rawFeedback,
           notes.map((n) => n.noteText),
-          tenant.keyword_rules
+          tenant.keyword_rules,
+          Boolean(phoneNormalized || rawPhone)
         );
 
         // Date parsing
@@ -501,7 +550,7 @@ export async function syncTenant(
                SET parent_name = $1, phone_raw = $2, phone_normalized = $3, grade = $4,
                    feedback_status = $5, pending_substatus = $6, lead_date = COALESCE($7, lead_date),
                    first_contact_at = COALESCE(first_contact_at, $8), is_duplicate = $9,
-                   sheet_row_number = $10, custom_fields = $11, last_updated_at = NOW()
+                   sheet_row_number = $10, custom_fields = $11, positive_substatus = $13, closed_reason = $14, last_updated_at = NOW()
                WHERE id = $12`,
               [
                 rawName || 'Lead',
@@ -516,6 +565,8 @@ export async function syncTenant(
                 sheetRowNumber,
                 customFieldsJson,
                 leadId,
+                positiveSubstatus,
+                closedReason,
               ]
             );
           }
@@ -526,8 +577,8 @@ export async function syncTenant(
                tenant_id, campaign_id, external_row_hash, sheet_row_number,
                parent_name, phone_raw, phone_normalized, grade,
                feedback_status, pending_substatus, is_duplicate,
-               lead_date, first_contact_at, custom_fields, last_updated_at
-             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NOW())
+               lead_date, first_contact_at, custom_fields, positive_substatus, closed_reason, last_updated_at
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NOW())
              RETURNING id`,
             [
               tenantId,
@@ -544,9 +595,19 @@ export async function syncTenant(
               leadDate,
               firstContactAt,
               customFieldsJson,
+              positiveSubstatus,
+              closedReason,
             ]
           );
           leadId = insertRes.rows[0].id;
+        }
+
+        // If follow-up cells in sheet were cleared on a sheet-controlled lead, prune old GOOGLE_SHEET notes
+        if (existingRes.rows.length > 0 && !existingRes.rows[0].status_updated_by_app && notes.length === 0) {
+          await query(
+            `DELETE FROM follow_up_notes WHERE lead_id = $1 AND source = 'GOOGLE_SHEET'`,
+            [leadId]
+          );
         }
 
         // Insert notes (avoid duplicate note inserts for the same lead and text)
@@ -569,6 +630,27 @@ export async function syncTenant(
         }
 
         totalLeadsProcessed++;
+      }
+
+      // 4b. Remove stale sheet-synced rows in this campaign that were deleted from the Google Sheet
+      // Preserves CSV-imported / manual leads where external_row_hash IS NULL.
+      if (activeRowHashes.length > 0) {
+        await query(
+          `DELETE FROM leads
+           WHERE tenant_id = $1
+             AND campaign_id = $2
+             AND external_row_hash IS NOT NULL
+             AND NOT (external_row_hash = ANY($3::text[]))`,
+          [tenantId, campaignId, activeRowHashes]
+        );
+      } else {
+        await query(
+          `DELETE FROM leads
+           WHERE tenant_id = $1
+             AND campaign_id = $2
+             AND external_row_hash IS NOT NULL`,
+          [tenantId, campaignId]
+        );
       }
     }
 
@@ -610,11 +692,16 @@ export async function syncTenant(
  * Synchronizes all active tenants configured for HYBRID_SHEET sync.
  */
 export async function syncAllActiveTenants(
-  sheetReader: ISheetReader = defaultSheetsService
+  sheetReader?: ISheetReader
 ): Promise<{ syncedCount: number; errors: Array<{ tenantId: string; error: string }> }> {
   const res = await query(
     `SELECT id FROM tenants
-     WHERE status = 'ACTIVE' AND data_mode = 'HYBRID_SHEET' AND google_sheet_id IS NOT NULL`
+     WHERE status = 'ACTIVE'
+       AND (
+         (data_mode = 'HYBRID_SHEET' AND google_sheet_id IS NOT NULL)
+         OR
+         (data_mode = 'MICROSOFT_EXCEL' AND excel_config IS NOT NULL AND excel_config::text <> '{}')
+       )`
   );
 
   let syncedCount = 0;

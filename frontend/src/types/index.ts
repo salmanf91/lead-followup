@@ -1,7 +1,53 @@
 export type UserRole = 'SUPER_ADMIN' | 'SCHOOL_ADMIN' | 'COUNSELOR';
 export type TenantStatus = 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED';
 export type PlanType = 'ONE_TIME' | 'ANNUAL';
-export type TenantDataMode = 'HYBRID_SHEET' | 'NATIVE_ONLY';
+export type TenantDataMode = 'HYBRID_SHEET' | 'MICROSOFT_EXCEL' | 'NATIVE_ONLY';
+
+export interface ExcelConfig {
+  shareUrl?: string | null;
+  driveId?: string | null;
+  itemId?: string | null;
+  userEmail?: string | null;
+  filePath?: string | null;
+  msTenantId?: string | null;
+  msClientId?: string | null;
+  msClientSecret?: string | null;
+  hasClientSecret?: boolean;
+}
+export type ClosedReason =
+  | 'NOT_INTERESTED'
+  | 'FEES_TOO_HIGH'
+  | 'REGISTERED_ELSEWHERE'
+  | 'LIVES_FAR_OR_MOVED'
+  | 'CANNOT_SERVE'
+  | 'DO_NOT_CONTACT'
+  | 'NO_RESPONSE_DEAD'
+  | 'INVALID_NUMBER'
+  | 'NOT_A_LEAD'
+  | 'NO_PHONE_NUMBER'
+  | 'DUPLICATE_OR_REPEAT';
+
+export const CLOSED_REASON_OPTIONS: Array<{ key: ClosedReason; label: string }> = [
+  { key: 'NOT_INTERESTED', label: 'Not interested' },
+  { key: 'FEES_TOO_HIGH', label: 'Fees too high' },
+  { key: 'REGISTERED_ELSEWHERE', label: 'Registered in another school' },
+  { key: 'LIVES_FAR_OR_MOVED', label: 'Lives far or moved' },
+  { key: 'CANNOT_SERVE', label: 'School cannot serve' },
+  { key: 'DO_NOT_CONTACT', label: 'Do not contact' },
+  { key: 'NO_RESPONSE_DEAD', label: 'No response (dead lead)' },
+  { key: 'INVALID_NUMBER', label: 'Invalid number' },
+  { key: 'NOT_A_LEAD', label: 'Not a lead' },
+  { key: 'NO_PHONE_NUMBER', label: 'No phone number' },
+  { key: 'DUPLICATE_OR_REPEAT', label: 'Duplicate or repeat' },
+];
+
+export const CLOSED_REASON_LABELS: Record<string, string> = CLOSED_REASON_OPTIONS.reduce(
+  (acc, item) => {
+    acc[item.key] = item.label;
+    return acc;
+  },
+  {} as Record<string, string>
+);
 
 export interface PublicTenantConfig {
   id?: string;
@@ -31,6 +77,7 @@ export interface TenantRecord {
   timezone: string;
   data_mode: TenantDataMode;
   google_sheet_id: string | null;
+  excel_config?: ExcelConfig | null;
   enable_sheet_writeback: boolean;
   keyword_rules: Record<string, any>;
   status: TenantStatus;
@@ -86,6 +133,15 @@ export interface DashboardOverview {
     answeredNoDecision: { count: number; percent: number };
     other: { count: number; percent: number };
   };
+  positiveBreakdown?: {
+    interested: { count: number; percent: number };
+    converted: { count: number; percent: number };
+  };
+  closedReasons?: Array<{
+    key: ClosedReason;
+    label: string;
+    count: number;
+  }>;
   funnel: {
     stage1: { completed: number; openWaiting: number };
     stage2: { completed: number; openWaiting: number };
@@ -114,6 +170,7 @@ export interface DashboardOverview {
     grade: string | null;
     feedbackStatus: string;
     pendingSubstatus: string | null;
+    positiveSubstatus?: 'INTERESTED' | 'CONVERTED' | null;
     campaignName: string;
     leadDate: string | null;
     lastUpdatedAt: string;
@@ -161,6 +218,8 @@ export interface LeadRecord {
   custom_fields?: Record<string, string> | null;
   feedback_status: 'POSITIVE' | 'PENDING' | 'NEGATIVE' | 'NOT_CONTACTED' | 'INVALID_DUPLICATE';
   pending_substatus: 'MSG_NO_REPLY' | 'CALLED_NO_ANSWER' | 'ANSWERED_NO_DECISION' | 'OTHER' | null;
+  positive_substatus?: 'INTERESTED' | 'CONVERTED' | null;
+  closed_reason?: ClosedReason | null;
   is_duplicate: boolean;
   lead_date: string | null;
   first_contact_at: string | null;

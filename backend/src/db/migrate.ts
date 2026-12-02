@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { pool } from './index.js';
+import { classifyClosedReason } from '../services/sheetParser.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -11,8 +12,34 @@ export async function ensureRuntimeSchema() {
   try {
     // Enum alteration must run outside an explicit transaction block in PostgreSQL
     await client.query(`ALTER TYPE tenant_status ADD VALUE IF NOT EXISTS 'ARCHIVED'`).catch(() => {});
+    await client.query(`ALTER TYPE tenant_data_mode ADD VALUE IF NOT EXISTS 'MICROSOFT_EXCEL'`).catch(() => {});
+    await client.query(`DO $$ BEGIN CREATE TYPE positive_substatus AS ENUM ('INTERESTED', 'CONVERTED'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;`).catch(() => {});
+    await client.query(`ALTER TABLE tenants ADD COLUMN IF NOT EXISTS excel_config JSONB DEFAULT '{}'::jsonb`);
     await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS password_encrypted TEXT`);
     await client.query(`ALTER TABLE leads ADD COLUMN IF NOT EXISTS custom_fields JSONB DEFAULT '{}'::jsonb`);
+    await client.query(`ALTER TABLE leads ADD COLUMN IF NOT EXISTS positive_substatus positive_substatus`);
+    await client.query(`ALTER TABLE leads ADD COLUMN IF NOT EXISTS closed_reason VARCHAR(64)`);
+    await client.query(`UPDATE leads SET positive_substatus = 'INTERESTED' WHERE feedback_status = 'POSITIVE' AND positive_substatus IS NULL`).catch(() => {});
+
+    // Backfill closed_reason for existing NEGATIVE / INVALID_DUPLICATE leads without one
+    const closedNullRes = await client
+      .query(
+        `SELECT l.id, l.feedback_status, l.phone_raw, l.phone_normalized,
+                COALESCE((SELECT string_agg(fn.note_text, ' ') FROM follow_up_notes fn WHERE fn.lead_id = l.id), '') AS notes_text
+         FROM leads l
+         WHERE l.feedback_status IN ('NEGATIVE', 'INVALID_DUPLICATE') AND l.closed_reason IS NULL`
+      )
+      .catch(() => ({ rows: [] as any[] }));
+    for (const row of closedNullRes.rows) {
+      const reason = classifyClosedReason(
+        row.notes_text || '',
+        row.feedback_status,
+        Boolean(row.phone_normalized || row.phone_raw)
+      );
+      if (reason) {
+        await client.query(`UPDATE leads SET closed_reason = $1 WHERE id = $2`, [reason, row.id]).catch(() => {});
+      }
+    }
   } catch (error) {
     console.warn('[Migration] Non-fatal runtime schema check warning:', error);
   } finally {
