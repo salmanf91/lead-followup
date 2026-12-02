@@ -454,12 +454,12 @@ export default function SchoolDashboard({
                   <span>Users ({fullTenant?.user_count ?? '...'})</span>
                 </button>
 
-                {syncInfo?.dataMode === 'HYBRID_SHEET' && (
+                {(syncInfo?.dataMode === 'HYBRID_SHEET' || syncInfo?.dataMode === 'MICROSOFT_EXCEL') && (
                   <button
                     onClick={handleManualSync}
                     disabled={syncing}
                     className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:text-[#10457C] bg-white hover:bg-[#F0F5FA] rounded-xl border border-slate-200/70 shadow-2xs transition disabled:opacity-50"
-                    title="Sync with Google Sheet immediately"
+                    title={syncInfo?.dataMode === 'MICROSOFT_EXCEL' ? 'Sync with Microsoft Excel immediately' : 'Sync with Google Sheet immediately'}
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin text-[#10457C]' : ''}`} />
                     <span className="hidden sm:inline">{syncing ? 'Syncing...' : 'Sync Now'}</span>

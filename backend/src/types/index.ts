@@ -1,4 +1,16 @@
-export type TenantDataMode = 'HYBRID_SHEET' | 'NATIVE_ONLY';
+export type TenantDataMode = 'HYBRID_SHEET' | 'MICROSOFT_EXCEL' | 'NATIVE_ONLY';
+
+export interface ExcelConfig {
+  shareUrl?: string | null;
+  driveId?: string | null;
+  itemId?: string | null;
+  userEmail?: string | null;
+  filePath?: string | null;
+  msTenantId?: string | null;
+  msClientId?: string | null;
+  msClientSecretEnc?: string | null;
+  hasClientSecret?: boolean;
+}
 export type TenantStatus = 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED';
 export type PlanType = 'ONE_TIME' | 'ANNUAL';
 export type UserRole = 'SUPER_ADMIN' | 'SCHOOL_ADMIN' | 'COUNSELOR';
@@ -29,6 +41,7 @@ export interface Tenant {
   timezone: string;
   data_mode: TenantDataMode;
   google_sheet_id: string | null;
+  excel_config?: ExcelConfig | null;
   enable_sheet_writeback: boolean;
   keyword_rules: Record<string, unknown>;
   status: TenantStatus;

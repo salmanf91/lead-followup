@@ -2,7 +2,7 @@ CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 DO $$ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'tenant_data_mode') THEN
-        CREATE TYPE tenant_data_mode AS ENUM ('HYBRID_SHEET', 'NATIVE_ONLY');
+        CREATE TYPE tenant_data_mode AS ENUM ('HYBRID_SHEET', 'MICROSOFT_EXCEL', 'NATIVE_ONLY');
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'tenant_status') THEN
         CREATE TYPE tenant_status AS ENUM ('ACTIVE', 'SUSPENDED', 'ARCHIVED');
@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS tenants (
     timezone VARCHAR(100) DEFAULT 'Asia/Riyadh',
     data_mode tenant_data_mode DEFAULT 'HYBRID_SHEET',
     google_sheet_id VARCHAR(255),
+    excel_config JSONB DEFAULT '{}'::jsonb,
     enable_sheet_writeback BOOLEAN DEFAULT FALSE,
     keyword_rules JSONB DEFAULT '{}'::jsonb,
     status tenant_status DEFAULT 'ACTIVE',

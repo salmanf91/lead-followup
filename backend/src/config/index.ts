@@ -24,4 +24,9 @@ export const config = {
     credentialsJson: process.env.GOOGLE_SERVICE_ACCOUNT_KEY || '',
     keyFilePath: process.env.GOOGLE_APPLICATION_CREDENTIALS || '',
   },
+  microsoft: {
+    tenantId: process.env.MS_TENANT_ID || '',
+    clientId: process.env.MS_CLIENT_ID || '',
+    clientSecret: process.env.MS_CLIENT_SECRET || '',
+  },
 };

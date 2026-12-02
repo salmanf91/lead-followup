@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { query } from '../db/index.js';
 import { ISheetReader, defaultSheetsService } from './googleSheetsService.js';
+import { MicrosoftExcelService } from './microsoftExcelService.js';
 import { normalizePhone } from './phoneNormalizer.js';
 import { parseDate, parseFollowUpCell, classifyLeadStatus } from './sheetParser.js';
 import { invalidateTenantDashboardCache } from './dashboardCache.js';
@@ -357,7 +358,7 @@ function extractRowFields(
  */
 export async function syncTenant(
   tenantId: string,
-  sheetReader: ISheetReader = defaultSheetsService
+  sheetReader?: ISheetReader
 ): Promise<SyncResult> {
   if (activeSyncs.has(tenantId)) {
     throw new Error('Sync already in progress for this tenant');
@@ -377,18 +378,34 @@ export async function syncTenant(
       throw new Error(`Cannot sync inactive or suspended tenant (${tenant.status})`);
     }
 
-    if (tenant.data_mode !== 'HYBRID_SHEET') {
-      throw new Error(`Tenant data mode is ${tenant.data_mode}; Google Sheet sync is disabled`);
-    }
+    let activeReader: ISheetReader;
+    let sheetTarget: string;
 
-    if (!tenant.google_sheet_id) {
-      throw new Error('Google Sheet ID is not configured for this tenant');
+    if (tenant.data_mode === 'MICROSOFT_EXCEL') {
+      const excelCfg = tenant.excel_config || {};
+      const hasTarget =
+        Boolean(excelCfg.shareUrl) ||
+        Boolean(excelCfg.driveId && excelCfg.itemId) ||
+        Boolean(excelCfg.userEmail && excelCfg.filePath);
+      if (!hasTarget) {
+        throw new Error('Microsoft Excel workbook location is not configured for this tenant');
+      }
+      activeReader = sheetReader || new MicrosoftExcelService(excelCfg);
+      sheetTarget = JSON.stringify(excelCfg);
+    } else if (tenant.data_mode === 'HYBRID_SHEET') {
+      if (!tenant.google_sheet_id) {
+        throw new Error('Google Sheet ID is not configured for this tenant');
+      }
+      activeReader = sheetReader || defaultSheetsService;
+      sheetTarget = tenant.google_sheet_id;
+    } else {
+      throw new Error(`Tenant data mode is ${tenant.data_mode}; automated sheet sync is disabled`);
     }
 
     // 2. Discover spreadsheet tabs dynamically
-    const tabNames = await sheetReader.getSpreadsheetTabs(tenant.google_sheet_id);
+    const tabNames = await activeReader.getSpreadsheetTabs(sheetTarget);
     if (!tabNames || tabNames.length === 0) {
-      throw new Error('Spreadsheet has no valid sheets/tabs to import');
+      throw new Error('Workbook has no valid sheets/tabs to import');
     }
 
     let totalLeadsProcessed = 0;
@@ -408,7 +425,7 @@ export async function syncTenant(
       const campaignId = campaignRes.rows[0].id;
 
       // 3. Read tab rows
-      const rows = await sheetReader.getSheetData(tenant.google_sheet_id, tabName);
+      const rows = await activeReader.getSheetData(sheetTarget, tabName);
       if (!rows || rows.length < 2) {
         // Tab is empty or header-only: prune any previously sheet-synced leads for this campaign
         await query(
@@ -675,11 +692,16 @@ export async function syncTenant(
  * Synchronizes all active tenants configured for HYBRID_SHEET sync.
  */
 export async function syncAllActiveTenants(
-  sheetReader: ISheetReader = defaultSheetsService
+  sheetReader?: ISheetReader
 ): Promise<{ syncedCount: number; errors: Array<{ tenantId: string; error: string }> }> {
   const res = await query(
     `SELECT id FROM tenants
-     WHERE status = 'ACTIVE' AND data_mode = 'HYBRID_SHEET' AND google_sheet_id IS NOT NULL`
+     WHERE status = 'ACTIVE'
+       AND (
+         (data_mode = 'HYBRID_SHEET' AND google_sheet_id IS NOT NULL)
+         OR
+         (data_mode = 'MICROSOFT_EXCEL' AND excel_config IS NOT NULL AND excel_config::text <> '{}')
+       )`
   );
 
   let syncedCount = 0;

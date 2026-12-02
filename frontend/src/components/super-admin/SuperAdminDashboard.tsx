@@ -203,7 +203,9 @@ export default function SuperAdminDashboard({
   // Aggregated platform stats
   const totalSchools = tenants.length;
   const activeSchools = tenants.filter((t) => t.status === 'ACTIVE').length;
-  const hybridSyncSchools = tenants.filter((t) => t.data_mode === 'HYBRID_SHEET').length;
+  const hybridSyncSchools = tenants.filter(
+    (t) => t.data_mode === 'HYBRID_SHEET' || t.data_mode === 'MICROSOFT_EXCEL'
+  ).length;
   const totalUsersAcrossSchools = tenants.reduce((acc, t) => acc + (t.user_count || 0), 0);
   const totalLeadsAcrossSchools = tenants.reduce((acc, t) => acc + (t.lead_count || 0), 0);
 
@@ -814,6 +816,11 @@ export default function SuperAdminDashboard({
                               <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
                               <span>Google Sheet Sync</span>
                             </>
+                          ) : t.data_mode === 'MICROSOFT_EXCEL' ? (
+                            <>
+                              <FileSpreadsheet className="w-3.5 h-3.5 text-sky-600" />
+                              <span>Microsoft Excel Sync</span>
+                            </>
                           ) : (
                             <>
                               <Database className="w-3.5 h-3.5 text-indigo-600" />
@@ -821,7 +828,7 @@ export default function SuperAdminDashboard({
                             </>
                           )}
                         </span>
-                        {t.data_mode === 'HYBRID_SHEET' ? (
+                        {t.data_mode === 'HYBRID_SHEET' || t.data_mode === 'MICROSOFT_EXCEL' ? (
                           t.last_synced_at ? (
                             <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/70 px-2 py-0.5 rounded-full flex items-center gap-1">
                               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
@@ -891,12 +898,12 @@ export default function SuperAdminDashboard({
                       </button>
 
                       {/* Sync Button */}
-                      {t.data_mode === 'HYBRID_SHEET' && t.status === 'ACTIVE' && (
+                      {(t.data_mode === 'HYBRID_SHEET' || t.data_mode === 'MICROSOFT_EXCEL') && t.status === 'ACTIVE' && (
                         <button
                           onClick={() => handleSyncNow(t.id)}
                           disabled={syncingId === t.id}
                           className="p-1.5 text-slate-600 hover:text-[#10457C] bg-white hover:bg-[#F0F5FA] rounded-xl border border-slate-200/80 transition disabled:opacity-50 shadow-2xs"
-                          title="Trigger immediate Google Sheet sync"
+                          title={t.data_mode === 'MICROSOFT_EXCEL' ? 'Trigger immediate Excel sync' : 'Trigger immediate Google Sheet sync'}
                         >
                           <RefreshCw className={`w-3.5 h-3.5 ${syncingId === t.id ? 'animate-spin text-[#10457C]' : ''}`} />
                         </button>
