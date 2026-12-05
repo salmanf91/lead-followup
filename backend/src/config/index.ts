@@ -28,5 +28,7 @@ export const config = {
     tenantId: process.env.MS_TENANT_ID || '',
     clientId: process.env.MS_CLIENT_ID || '',
     clientSecret: process.env.MS_CLIENT_SECRET || '',
+    redirectUri: process.env.MS_REDIRECT_URI || '',
+    refreshToken: process.env.MS_REFRESH_TOKEN || '',
   },
 };

@@ -1,31 +1,135 @@
 'use client';
 
-import { useState } from 'react';
-import { ChevronDown, ChevronUp, KeyRound, Link2 } from 'lucide-react';
-import { ExcelConfig } from '../../types';
+import { useState, useEffect } from 'react';
+import { ChevronDown, ChevronUp, KeyRound, Link2, CheckCircle2, ExternalLink, AlertCircle, RefreshCw } from 'lucide-react';
+import { ExcelConfig, TenantRecord } from '../../types';
+import { getMicrosoftAuthUrl, exchangeMicrosoftCode, getSuperAdminTenantById } from '../../lib/api';
 import PasswordInput from './PasswordInput';
 import MicrosoftExcelNoticeBoard from './MicrosoftExcelNoticeBoard';
 
 interface Props {
+  tenantId?: string;
   excelConfig: ExcelConfig;
   onChange: (next: ExcelConfig) => void;
+  onBeforeConnect?: () => Promise<void>;
+  onTenantRefreshed?: (updated: TenantRecord) => void;
   showSecretConfiguredNotice?: boolean;
 }
 
 export default function MicrosoftExcelFields({
+  tenantId,
   excelConfig,
   onChange,
+  onBeforeConnect,
+  onTenantRefreshed,
   showSecretConfiguredNotice = false,
 }: Props) {
   const [showAdvancedPath, setShowAdvancedPath] = useState<boolean>(
     Boolean(excelConfig.userEmail || excelConfig.filePath || excelConfig.driveId || excelConfig.itemId)
   );
   const [showAzureCreds, setShowAzureCreds] = useState<boolean>(
-    Boolean(excelConfig.msTenantId || excelConfig.msClientId || excelConfig.hasClientSecret)
+    Boolean(
+      excelConfig.msTenantId ||
+        excelConfig.msClientId ||
+        excelConfig.hasClientSecret ||
+        excelConfig.msRedirectUri ||
+        !tenantId
+    )
   );
+  const [connecting, setConnecting] = useState(false);
+  const [connectError, setConnectError] = useState<string | null>(null);
+  const [connectSuccess, setConnectSuccess] = useState<string | null>(null);
+  const [showManualExchange, setShowManualExchange] = useState(false);
+  const [manualCodeOrUrl, setManualCodeOrUrl] = useState('');
+  const [exchanging, setExchanging] = useState(false);
 
   const patch = (partial: Partial<ExcelConfig>) => {
     onChange({ ...excelConfig, ...partial });
+  };
+
+  useEffect(() => {
+    if (!tenantId) return;
+    const handleMessage = async (event: MessageEvent) => {
+      if (event.data && event.data.type === 'MS_OAUTH_SUCCESS' && event.data.tenantId === tenantId) {
+        setConnectError(null);
+        setConnectSuccess(
+          `Connected Microsoft account${event.data.connectedEmail ? ` (${event.data.connectedEmail})` : ''}!`
+        );
+        try {
+          const refreshed = await getSuperAdminTenantById(tenantId);
+          if (refreshed.excel_config) {
+            onChange({ ...refreshed.excel_config, msClientSecret: '' });
+          }
+          onTenantRefreshed?.(refreshed);
+        } catch {
+          patch({
+            hasRefreshToken: true,
+            connectedEmail: event.data.connectedEmail || null,
+            connectedAt: new Date().toISOString(),
+          });
+        }
+      } else if (event.data && event.data.type === 'MS_OAUTH_ERROR') {
+        setConnectError(event.data.error || 'Microsoft connection failed');
+      }
+    };
+    window.addEventListener('message', handleMessage);
+    return () => window.removeEventListener('message', handleMessage);
+  }, [tenantId]);
+
+  const handleConnectMicrosoft = async () => {
+    if (!tenantId) return;
+    setConnecting(true);
+    setConnectError(null);
+    setConnectSuccess(null);
+
+    try {
+      if (onBeforeConnect) {
+        await onBeforeConnect();
+      }
+      const { authUrl } = await getMicrosoftAuthUrl(tenantId, {
+        redirectUri: excelConfig.msRedirectUri || undefined,
+        returnUrl: window.location.href,
+      });
+
+      const popup = window.open(authUrl, 'ms_oauth_popup', 'width=540,height=680,scrollbars=yes');
+      if (!popup) {
+        // Fallback to direct navigation if popups are blocked
+        window.location.href = authUrl;
+      }
+    } catch (err: any) {
+      setConnectError(err.message || 'Failed to initiate Microsoft OAuth login');
+    } finally {
+      setConnecting(false);
+    }
+  };
+
+  const handleManualExchange = async () => {
+    if (!tenantId || !manualCodeOrUrl.trim()) return;
+    setExchanging(true);
+    setConnectError(null);
+    setConnectSuccess(null);
+    try {
+      if (onBeforeConnect) {
+        await onBeforeConnect();
+      }
+      const res = await exchangeMicrosoftCode(tenantId, {
+        codeOrUrl: manualCodeOrUrl.trim(),
+        redirectUri: excelConfig.msRedirectUri || undefined,
+      });
+      setManualCodeOrUrl('');
+      setShowManualExchange(false);
+      setConnectSuccess(
+        `Connected Microsoft account${res.connectedEmail ? ` (${res.connectedEmail})` : ''}!`
+      );
+      if (res.tenant?.excel_config) {
+        onChange({ ...res.tenant.excel_config, msClientSecret: '' });
+        onTenantRefreshed?.(res.tenant);
+      }
+    } catch (err: any) {
+      setConnectError(err.message || 'Failed to exchange Microsoft authorization code');
+    } finally {
+      setExchanging(false);
+    }
   };
 
   return (
@@ -39,12 +143,121 @@ export default function MicrosoftExcelFields({
           type="url"
           value={excelConfig.shareUrl || ''}
           onChange={(e) => patch({ shareUrl: e.target.value })}
-          placeholder="https://company.sharepoint.com/:x:/s/... or https://1drv.ms/x/..."
+          placeholder="https://company-my.sharepoint.com/:x:/..."
           className="w-full px-3.5 py-2 text-xs font-mono bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-sky-500/20 focus:border-sky-600 focus:outline-none transition"
         />
         <p className="text-[11px] text-slate-400 mt-1">
           Open your <code className="font-mono">.xlsx</code> in Excel Online / OneDrive / SharePoint → Share → Copy link.
         </p>
+      </div>
+
+      {/* Delegated Microsoft OAuth2 Connection Card */}
+      <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-3.5 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+              {excelConfig.hasRefreshToken ? (
+                <>
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                  <span>Microsoft 365 Account Connected</span>
+                </>
+              ) : (
+                <>
+                  <AlertCircle className="w-4 h-4 text-amber-600" />
+                  <span>Microsoft 365 Authorization (Required for Delegated Permissions)</span>
+                </>
+              )}
+            </p>
+            <p className="text-[11px] text-slate-600 mt-0.5">
+              {excelConfig.hasRefreshToken ? (
+                <>
+                  Signed in as <strong>{excelConfig.connectedEmail || 'Authorized Microsoft User'}</strong>. Background 60s sync &amp; writeback use a persistent offline token.
+                </>
+              ) : tenantId ? (
+                'Click below to sign in once with the Microsoft 365 user who owns or has edit access to the Excel file.'
+              ) : (
+                'Save the client first, then open Edit to click "Connect Microsoft 365 Account" (for Delegated Files.ReadWrite + offline_access).'
+              )}
+            </p>
+          </div>
+
+          {tenantId && (
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleConnectMicrosoft}
+                disabled={connecting}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0078D4] hover:bg-[#0063B1] text-white text-xs font-bold shadow-xs transition disabled:opacity-50 cursor-pointer"
+              >
+                {connecting ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <ExternalLink className="w-3.5 h-3.5" />
+                )}
+                <span>{excelConfig.hasRefreshToken ? 'Reconnect Microsoft 365' : 'Connect Microsoft 365 Account'}</span>
+              </button>
+              {excelConfig.hasRefreshToken && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    patch({
+                      clearRefreshToken: true,
+                      hasRefreshToken: false,
+                      connectedEmail: null,
+                      connectedAt: null,
+                    })
+                  }
+                  className="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold text-rose-700 bg-white hover:bg-rose-50 border border-rose-200 transition cursor-pointer"
+                >
+                  Disconnect
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {connectError && (
+          <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-[11px] font-medium">
+            ⚠ {connectError}
+          </div>
+        )}
+        {connectSuccess && (
+          <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-medium">
+            ✓ {connectSuccess}
+          </div>
+        )}
+
+        {tenantId && (
+          <div>
+            <button
+              type="button"
+              onClick={() => setShowManualExchange(!showManualExchange)}
+              className="text-[11px] font-semibold text-sky-700 hover:text-sky-950 underline cursor-pointer"
+            >
+              {showManualExchange ? 'Hide manual code exchange' : 'Redirect landed elsewhere? Paste callback URL / code manually'}
+            </button>
+
+            {showManualExchange && (
+              <div className="mt-2 flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  value={manualCodeOrUrl}
+                  onChange={(e) => setManualCodeOrUrl(e.target.value)}
+                  placeholder="Paste full redirected URL (https://.../api/ms-callback?code=...) or code"
+                  className="flex-1 px-3 py-1.5 text-xs font-mono bg-white border border-sky-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500/20"
+                />
+                <button
+                  type="button"
+                  onClick={handleManualExchange}
+                  disabled={exchanging || !manualCodeOrUrl.trim()}
+                  className="px-3 py-1.5 rounded-lg bg-[#10457C] hover:bg-[#0A2B4E] text-white text-xs font-bold disabled:opacity-50 shrink-0 cursor-pointer"
+                >
+                  {exchanging ? 'Authorizing...' : 'Complete Authorization'}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Alternative Path / Direct Drive IDs */}
@@ -112,7 +325,7 @@ export default function MicrosoftExcelFields({
         )}
       </div>
 
-      {/* Per-Client Azure App Override */}
+      {/* Per-Client Azure App Credentials & Redirect URI */}
       <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 space-y-2.5">
         <button
           type="button"
@@ -131,7 +344,7 @@ export default function MicrosoftExcelFields({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                  Microsoft Tenant ID (Directory ID)
+                  Directory (Tenant) ID
                 </label>
                 <input
                   type="text"
@@ -143,7 +356,7 @@ export default function MicrosoftExcelFields({
               </div>
               <div>
                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                  Azure App Client ID
+                  Application (Client) ID
                 </label>
                 <input
                   type="text"
@@ -154,23 +367,37 @@ export default function MicrosoftExcelFields({
                 />
               </div>
             </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                Azure App Client Secret{' '}
-                {showSecretConfiguredNotice && excelConfig.hasClientSecret && (
-                  <span className="text-emerald-700 font-semibold">(Configured — leave blank to keep existing)</span>
-                )}
-              </label>
-              <PasswordInput
-                value={excelConfig.msClientSecret || ''}
-                onChange={(e) => patch({ msClientSecret: e.target.value })}
-                placeholder={
-                  showSecretConfiguredNotice && excelConfig.hasClientSecret
-                    ? '•••••••••••• (leave blank to preserve)'
-                    : 'Paste Azure client secret value'
-                }
-                className="w-full px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500/20"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Client Secret Value{' '}
+                  {showSecretConfiguredNotice && excelConfig.hasClientSecret && (
+                    <span className="text-emerald-700 font-semibold">(Saved)</span>
+                  )}
+                </label>
+                <PasswordInput
+                  value={excelConfig.msClientSecret || ''}
+                  onChange={(e) => patch({ msClientSecret: e.target.value })}
+                  placeholder={
+                    showSecretConfiguredNotice && excelConfig.hasClientSecret
+                      ? '•••••••••••• (leave blank to preserve)'
+                      : 'Paste Azure client secret value'
+                  }
+                  className="w-full px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500/20"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Registered Redirect URI (Optional)
+                </label>
+                <input
+                  type="url"
+                  value={excelConfig.msRedirectUri || ''}
+                  onChange={(e) => patch({ msRedirectUri: e.target.value })}
+                  placeholder="https://your-dashboard.com/api/ms-callback"
+                  className="w-full px-3 py-1.5 text-xs font-mono bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500/20"
+                />
+              </div>
             </div>
           </div>
         )}

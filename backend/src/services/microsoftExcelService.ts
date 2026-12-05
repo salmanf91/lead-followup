@@ -1,7 +1,88 @@
 import { config } from '../config/index.js';
+import { query } from '../db/index.js';
 import { ExcelConfig } from '../types/index.js';
-import { decryptPassword } from '../utils/passwordVault.js';
+import { encryptPassword, decryptPassword } from '../utils/passwordVault.js';
 import { ISheetReader } from './googleSheetsService.js';
+
+export const MICROSOFT_DELEGATED_SCOPES = 'offline_access User.Read Files.ReadWrite';
+
+export function buildMicrosoftAuthUrl(params: {
+  msTenantId: string;
+  msClientId: string;
+  redirectUri: string;
+  state: string;
+}): string {
+  const qs = new URLSearchParams({
+    client_id: params.msClientId.trim(),
+    response_type: 'code',
+    redirect_uri: params.redirectUri.trim(),
+    response_mode: 'query',
+    scope: MICROSOFT_DELEGATED_SCOPES,
+    state: params.state,
+    prompt: 'select_account',
+  });
+  return `https://login.microsoftonline.com/${encodeURIComponent(params.msTenantId.trim())}/oauth2/v2.0/authorize?${qs.toString()}`;
+}
+
+export async function exchangeMicrosoftAuthCode(params: {
+  code: string;
+  msTenantId: string;
+  msClientId: string;
+  msClientSecret: string;
+  redirectUri: string;
+}): Promise<{
+  accessToken: string;
+  refreshToken: string;
+  expiresIn: number;
+  connectedEmail: string | null;
+}> {
+  const tokenUrl = `https://login.microsoftonline.com/${encodeURIComponent(params.msTenantId.trim())}/oauth2/v2.0/token`;
+  const body = new URLSearchParams({
+    client_id: params.msClientId.trim(),
+    client_secret: params.msClientSecret.trim(),
+    code: params.code.trim(),
+    redirect_uri: params.redirectUri.trim(),
+    grant_type: 'authorization_code',
+    scope: MICROSOFT_DELEGATED_SCOPES,
+  });
+
+  const res = await fetch(tokenUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: body.toString(),
+  });
+  const data: any = await res.json().catch(() => ({}));
+  if (!res.ok || !data.access_token) {
+    throw new Error(
+      data.error_description || data.error || `Failed to exchange Microsoft authorization code (${res.status})`
+    );
+  }
+  if (!data.refresh_token) {
+    throw new Error(
+      'Microsoft did not return a refresh token. Ensure "offline_access" permission is granted and consented.'
+    );
+  }
+
+  let connectedEmail: string | null = null;
+  try {
+    const meRes = await fetch('https://graph.microsoft.com/v1.0/me?$select=mail,userPrincipalName,displayName', {
+      headers: { Authorization: `Bearer ${data.access_token}` },
+    });
+    if (meRes.ok) {
+      const me: any = await meRes.json().catch(() => ({}));
+      connectedEmail = me.mail || me.userPrincipalName || me.displayName || null;
+    }
+  } catch {
+    // Non-fatal if /me lookup fails
+  }
+
+  return {
+    accessToken: data.access_token,
+    refreshToken: data.refresh_token,
+    expiresIn: Number(data.expires_in || 3600),
+    connectedEmail,
+  };
+}
 
 interface ResolvedWorkbookHandle {
   driveId: string;
@@ -57,11 +138,13 @@ export function normalizeGraphMatrix(textGrid?: any[][], valuesGrid?: any[][]): 
 
 export class MicrosoftExcelService implements ISheetReader {
   private excelConfig: ExcelConfig;
+  private dbTenantId?: string;
   private cachedToken: { token: string; expiresAt: number } | null = null;
   private resolvedHandle: ResolvedWorkbookHandle | null = null;
 
-  constructor(excelConfig: ExcelConfig = {}) {
+  constructor(excelConfig: ExcelConfig = {}, dbTenantId?: string) {
     this.excelConfig = excelConfig || {};
+    this.dbTenantId = dbTenantId;
   }
 
   private resolveCredentials(): { tenantId: string; clientId: string; clientSecret: string } {
@@ -81,20 +164,37 @@ export class MicrosoftExcelService implements ISheetReader {
     return { tenantId, clientId, clientSecret };
   }
 
+  private resolveRefreshToken(): string {
+    if (this.excelConfig.msRefreshTokenEnc) {
+      const dec = decryptPassword(this.excelConfig.msRefreshTokenEnc);
+      if (dec) return dec.trim();
+    }
+    return (config.microsoft?.refreshToken || '').trim();
+  }
+
   private async getAccessToken(): Promise<string> {
     if (this.cachedToken && Date.now() < this.cachedToken.expiresAt - 60_000) {
       return this.cachedToken.token;
     }
 
     const { tenantId, clientId, clientSecret } = this.resolveCredentials();
+    const refreshToken = this.resolveRefreshToken();
     const tokenUrl = `https://login.microsoftonline.com/${encodeURIComponent(tenantId)}/oauth2/v2.0/token`;
 
-    const body = new URLSearchParams({
-      client_id: clientId,
-      client_secret: clientSecret,
-      scope: 'https://graph.microsoft.com/.default',
-      grant_type: 'client_credentials',
-    });
+    const body = refreshToken
+      ? new URLSearchParams({
+          client_id: clientId,
+          client_secret: clientSecret,
+          refresh_token: refreshToken,
+          grant_type: 'refresh_token',
+          scope: MICROSOFT_DELEGATED_SCOPES,
+        })
+      : new URLSearchParams({
+          client_id: clientId,
+          client_secret: clientSecret,
+          scope: 'https://graph.microsoft.com/.default',
+          grant_type: 'client_credentials',
+        });
 
     const res = await fetch(tokenUrl, {
       method: 'POST',
@@ -107,6 +207,20 @@ export class MicrosoftExcelService implements ISheetReader {
       throw new Error(
         data.error_description || data.error || `Failed to obtain Microsoft Graph token (${res.status})`
       );
+    }
+
+    // Persist rotated refresh token when Microsoft issues a new one
+    if (refreshToken && data.refresh_token && data.refresh_token !== refreshToken) {
+      const newEnc = encryptPassword(data.refresh_token);
+      this.excelConfig.msRefreshTokenEnc = newEnc;
+      if (this.dbTenantId) {
+        await query(
+          `UPDATE tenants
+           SET excel_config = jsonb_set(COALESCE(excel_config, '{}'::jsonb), '{msRefreshTokenEnc}', to_jsonb($1::text))
+           WHERE id = $2`,
+          [newEnc, this.dbTenantId]
+        ).catch(() => {});
+      }
     }
 
     const expiresInSec = Number(data.expires_in || 3600);

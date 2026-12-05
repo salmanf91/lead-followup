@@ -12,7 +12,13 @@ export interface ExcelConfig {
   msTenantId?: string | null;
   msClientId?: string | null;
   msClientSecret?: string | null;
+  msRedirectUri?: string | null;
+  msRefreshToken?: string | null;
+  clearRefreshToken?: boolean;
   hasClientSecret?: boolean;
+  hasRefreshToken?: boolean;
+  connectedEmail?: string | null;
+  connectedAt?: string | null;
 }
 export type ClosedReason = string;
 
