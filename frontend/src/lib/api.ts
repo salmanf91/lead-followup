@@ -188,6 +188,41 @@ export async function impersonateTenant(tenantId: string): Promise<{ success: bo
   return data;
 }
 
+export async function getMicrosoftAuthUrl(
+  tenantId: string,
+  params?: { redirectUri?: string; returnUrl?: string }
+): Promise<{ authUrl: string; redirectUri: string }> {
+  const query = new URLSearchParams();
+  if (params?.redirectUri) query.set('redirectUri', params.redirectUri);
+  if (params?.returnUrl) query.set('returnUrl', params.returnUrl);
+  const qs = query.toString() ? `?${query.toString()}` : '';
+  const res = await fetch(`${API_BASE}/super-admin/tenants/${tenantId}/microsoft/auth-url${qs}`, {
+    credentials: 'include',
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data.error || 'Failed to build Microsoft authorization URL');
+  }
+  return data;
+}
+
+export async function exchangeMicrosoftCode(
+  tenantId: string,
+  payload: { codeOrUrl: string; redirectUri?: string }
+): Promise<{ success: boolean; connectedEmail?: string | null; tenant: TenantRecord }> {
+  const res = await fetch(`${API_BASE}/super-admin/tenants/${tenantId}/microsoft/exchange-code`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data.error || 'Failed to exchange Microsoft authorization code');
+  }
+  return data;
+}
+
 export async function getSuperAdminDailyLeads(params?: {
   tenantId?: string;
   days?: number;

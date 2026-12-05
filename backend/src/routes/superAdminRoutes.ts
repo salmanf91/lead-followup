@@ -7,6 +7,7 @@ import { Tenant, User, JWTPayload } from '../types/index.js';
 import { syncTenant } from '../services/syncEngine.js';
 import { dashboardCache } from '../services/dashboardCache.js';
 import { encryptPassword, decryptPassword } from '../utils/passwordVault.js';
+import { buildMicrosoftAuthUrl, exchangeMicrosoftAuthCode } from '../services/microsoftExcelService.js';
 
 function formatAdminUserRow(row: any) {
   if (!row) return row;
@@ -20,12 +21,13 @@ function formatAdminUserRow(row: any) {
 function sanitizeTenantRow(row: any) {
   if (!row) return row;
   const excelCfg = row.excel_config && typeof row.excel_config === 'object' ? row.excel_config : {};
-  const { msClientSecretEnc, ...safeExcelCfg } = excelCfg;
+  const { msClientSecretEnc, msRefreshTokenEnc, ...safeExcelCfg } = excelCfg;
   return {
     ...row,
     excel_config: {
       ...safeExcelCfg,
       hasClientSecret: Boolean(msClientSecretEnc),
+      hasRefreshToken: Boolean(msRefreshTokenEnc),
     },
   };
 }
@@ -41,6 +43,8 @@ function buildExcelConfigPayload(input: any, existing?: any) {
     filePath: typeof src.filePath === 'string' && src.filePath.trim() ? src.filePath.trim() : null,
     msTenantId: typeof src.msTenantId === 'string' && src.msTenantId.trim() ? src.msTenantId.trim() : null,
     msClientId: typeof src.msClientId === 'string' && src.msClientId.trim() ? src.msClientId.trim() : null,
+    msRedirectUri:
+      typeof src.msRedirectUri === 'string' && src.msRedirectUri.trim() ? src.msRedirectUri.trim() : null,
   };
   if (typeof src.msClientSecret === 'string' && src.msClientSecret.trim().length > 0) {
     next.msClientSecretEnc = encryptPassword(src.msClientSecret.trim());
@@ -48,6 +52,19 @@ function buildExcelConfigPayload(input: any, existing?: any) {
     next.msClientSecretEnc = null;
   } else if (prev.msClientSecretEnc) {
     next.msClientSecretEnc = prev.msClientSecretEnc;
+  }
+
+  if (typeof src.msRefreshToken === 'string' && src.msRefreshToken.trim().length > 0) {
+    next.msRefreshTokenEnc = encryptPassword(src.msRefreshToken.trim());
+    next.connectedAt = new Date().toISOString();
+  } else if (src.clearRefreshToken === true) {
+    next.msRefreshTokenEnc = null;
+    next.connectedEmail = null;
+    next.connectedAt = null;
+  } else {
+    if (prev.msRefreshTokenEnc) next.msRefreshTokenEnc = prev.msRefreshTokenEnc;
+    if (prev.connectedEmail) next.connectedEmail = prev.connectedEmail;
+    if (prev.connectedAt) next.connectedAt = prev.connectedAt;
   }
   return next;
 }
@@ -751,5 +768,147 @@ superAdminRouter.post('/tenants/:id/impersonate', async (req: Request, res: Resp
   } catch (error) {
     console.error('[SuperAdmin] Error during impersonation:', error);
     res.status(500).json({ error: 'Failed to impersonate tenant' });
+  }
+});
+
+/**
+ * GET /api/super-admin/tenants/:id/microsoft/auth-url
+ * Generates Microsoft Entra OAuth2 authorization URL for Delegated SharePoint / OneDrive access.
+ */
+superAdminRouter.get('/tenants/:id/microsoft/auth-url', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const tenantId = req.params.id;
+    const tenantRes = await query<Tenant>('SELECT * FROM tenants WHERE id = $1', [tenantId]);
+    if (tenantRes.rows.length === 0) {
+      res.status(404).json({ error: 'Tenant not found' });
+      return;
+    }
+
+    const cfg = tenantRes.rows[0].excel_config || {};
+    const msTenantId = (cfg.msTenantId || config.microsoft?.tenantId || '').trim();
+    const msClientId = (cfg.msClientId || config.microsoft?.clientId || '').trim();
+
+    if (!msTenantId || !msClientId) {
+      res.status(400).json({
+        error: 'Microsoft Tenant ID and Client ID must be configured first before connecting a Microsoft account.',
+      });
+      return;
+    }
+
+    const proto = (req.headers['x-forwarded-proto'] as string) || req.protocol || 'https';
+    const host = (req.headers['x-forwarded-host'] as string) || req.get('host') || 'localhost:5000';
+    const queryRedirect = typeof req.query.redirectUri === 'string' ? req.query.redirectUri.trim() : '';
+    const redirectUri =
+      queryRedirect ||
+      (cfg.msRedirectUri || '').trim() ||
+      (config.microsoft?.redirectUri || '').trim() ||
+      `${proto}://${host}/api/ms-callback`;
+
+    const returnUrl = typeof req.query.returnUrl === 'string' ? req.query.returnUrl.trim() : undefined;
+    const state = jwt.sign(
+      { purpose: 'ms_oauth', tenantId, redirectUri, returnUrl },
+      config.jwt.secret,
+      { expiresIn: '15m' }
+    );
+
+    const authUrl = buildMicrosoftAuthUrl({
+      msTenantId,
+      msClientId,
+      redirectUri,
+      state,
+    });
+
+    res.json({ authUrl, redirectUri });
+  } catch (error) {
+    console.error('[SuperAdmin] Error generating Microsoft auth URL:', error);
+    res.status(500).json({ error: 'Failed to generate Microsoft authorization URL' });
+  }
+});
+
+/**
+ * POST /api/super-admin/tenants/:id/microsoft/exchange-code
+ * Exchanges a copied Microsoft callback URL or authorization code for a persistent delegated refresh_token.
+ */
+superAdminRouter.post('/tenants/:id/microsoft/exchange-code', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const tenantId = req.params.id;
+    const { codeOrUrl, redirectUri: bodyRedirectUri } = req.body || {};
+    if (!codeOrUrl || typeof codeOrUrl !== 'string' || !codeOrUrl.trim()) {
+      res.status(400).json({ error: 'Authorization code or redirected callback URL is required' });
+      return;
+    }
+
+    const tenantRes = await query<Tenant>('SELECT * FROM tenants WHERE id = $1', [tenantId]);
+    if (tenantRes.rows.length === 0) {
+      res.status(404).json({ error: 'Tenant not found' });
+      return;
+    }
+
+    const cfg = tenantRes.rows[0].excel_config || {};
+    const msTenantId = (cfg.msTenantId || config.microsoft?.tenantId || '').trim();
+    const msClientId = (cfg.msClientId || config.microsoft?.clientId || '').trim();
+    const msClientSecret = (
+      (cfg.msClientSecretEnc ? decryptPassword(cfg.msClientSecretEnc) || '' : '') ||
+      config.microsoft?.clientSecret ||
+      ''
+    ).trim();
+
+    if (!msTenantId || !msClientId || !msClientSecret) {
+      res.status(400).json({
+        error: 'Microsoft Tenant ID, Client ID, and Client Secret must be saved before exchanging the code.',
+      });
+      return;
+    }
+
+    let code = codeOrUrl.trim();
+    if (/code=/i.test(code)) {
+      try {
+        const parsed = new URL(code.startsWith('http') ? code : `https://dummy.local/?${code.replace(/^\?/, '')}`);
+        const extracted = parsed.searchParams.get('code');
+        if (extracted) code = extracted;
+      } catch {
+        const match = code.match(/[?&]code=([^&]+)/i);
+        if (match) code = decodeURIComponent(match[1]);
+      }
+    }
+
+    const proto = (req.headers['x-forwarded-proto'] as string) || req.protocol || 'https';
+    const host = (req.headers['x-forwarded-host'] as string) || req.get('host') || 'localhost:5000';
+    const redirectUri =
+      (typeof bodyRedirectUri === 'string' && bodyRedirectUri.trim()) ||
+      (cfg.msRedirectUri || '').trim() ||
+      (config.microsoft?.redirectUri || '').trim() ||
+      `${proto}://${host}/api/ms-callback`;
+
+    const tokenData = await exchangeMicrosoftAuthCode({
+      code,
+      msTenantId,
+      msClientId,
+      msClientSecret,
+      redirectUri,
+    });
+
+    const nextCfg = {
+      ...cfg,
+      msRedirectUri: redirectUri,
+      msRefreshTokenEnc: encryptPassword(tokenData.refreshToken),
+      connectedEmail: tokenData.connectedEmail,
+      connectedAt: new Date().toISOString(),
+    };
+
+    const updatedRes = await query(
+      `UPDATE tenants SET excel_config = $1, last_sync_error = NULL WHERE id = $2 RETURNING *`,
+      [JSON.stringify(nextCfg), tenantId]
+    );
+    dashboardCache.invalidate(tenantId);
+
+    res.json({
+      success: true,
+      connectedEmail: tokenData.connectedEmail,
+      tenant: sanitizeTenantRow(updatedRes.rows[0]),
+    });
+  } catch (err: any) {
+    console.error('[SuperAdmin] Microsoft exchange-code failed:', err);
+    res.status(400).json({ error: err.message || 'Failed to exchange Microsoft authorization code' });
   }
 });

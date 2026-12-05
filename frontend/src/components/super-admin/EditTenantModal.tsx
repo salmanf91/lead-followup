@@ -65,29 +65,29 @@ export default function EditTenantModal({ tenant, isOpen, onClose, onUpdated }: 
 
   if (!isOpen) return null;
 
+  const buildPayload = () => ({
+    name,
+    dashboardTitle,
+    logoUrl: logoUrl.trim() || null,
+    primaryColor,
+    timezone,
+    status,
+    dataMode,
+    googleSheetId: dataMode === 'HYBRID_SHEET' ? googleSheetId.trim() || null : null,
+    excelConfig: dataMode === 'MICROSOFT_EXCEL' ? excelConfig : undefined,
+    enableSheetWriteback,
+    planType,
+    renewalDate: renewalDate || null,
+    adminNotes: adminNotes.trim() || null,
+  });
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setError(null);
 
     try {
-      const payload: any = {
-        name,
-        dashboardTitle,
-        logoUrl: logoUrl.trim() || null,
-        primaryColor,
-        timezone,
-        status,
-        dataMode,
-        googleSheetId: dataMode === 'HYBRID_SHEET' ? googleSheetId.trim() || null : null,
-        excelConfig: dataMode === 'MICROSOFT_EXCEL' ? excelConfig : undefined,
-        enableSheetWriteback,
-        planType,
-        renewalDate: renewalDate || null,
-        adminNotes: adminNotes.trim() || null,
-      };
-
-      const updated = await updateTenant(tenant.id, payload);
+      const updated = await updateTenant(tenant.id, buildPayload());
       onUpdated(updated);
       onClose();
     } catch (err: any) {
@@ -95,6 +95,11 @@ export default function EditTenantModal({ tenant, isOpen, onClose, onUpdated }: 
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleSaveBeforeMicrosoftOAuth = async () => {
+    const updated = await updateTenant(tenant.id, buildPayload());
+    onUpdated(updated);
   };
 
   return (
@@ -291,8 +296,11 @@ export default function EditTenantModal({ tenant, isOpen, onClose, onUpdated }: 
 
             {dataMode === 'MICROSOFT_EXCEL' && (
               <MicrosoftExcelFields
+                tenantId={tenant.id}
                 excelConfig={excelConfig}
                 onChange={setExcelConfig}
+                onBeforeConnect={handleSaveBeforeMicrosoftOAuth}
+                onTenantRefreshed={(refreshed) => onUpdated(refreshed)}
                 showSecretConfiguredNotice
               />
             )}

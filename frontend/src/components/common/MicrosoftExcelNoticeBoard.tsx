@@ -32,17 +32,22 @@ export default function MicrosoftExcelNoticeBoard({ defaultOpen = false }: Props
           <div className="flex items-start gap-2 bg-white rounded-xl p-2.5 border border-sky-100">
             <ShieldCheck className="w-4 h-4 text-sky-600 shrink-0 mt-0.5" />
             <div>
-              <p className="font-bold text-slate-900">1. What to Request from Client IT (Microsoft 365 Admin)</p>
+              <p className="font-bold text-slate-900">1. Azure Entra ID App Registration</p>
               <ul className="list-disc ps-4 mt-1 space-y-0.5 text-slate-600">
                 <li>
-                  <strong>Azure AD / Entra ID App Registration</strong> (can be set in server <code className="font-mono">.env</code> or per client above):
-                  <strong> Tenant ID</strong>, <strong>Client ID</strong>, and <strong>Client Secret</strong>.
+                  Provide <strong>Tenant ID</strong>, <strong>Client ID</strong>, and <strong>Client Secret</strong> (above or in backend <code className="font-mono">.env</code>).
                 </li>
                 <li>
-                  Microsoft Graph <strong>Application permissions</strong> granted with Admin Consent:{' '}
-                  <code className="font-mono bg-slate-100 px-1 rounded">Files.Read.All</code> (or{' '}
-                  <code className="font-mono bg-slate-100 px-1 rounded">Files.ReadWrite.All</code> for two-way writeback) &amp;{' '}
-                  <code className="font-mono bg-slate-100 px-1 rounded">Sites.Read.All</code> / <code className="font-mono bg-slate-100 px-1 rounded">Sites.ReadWrite.All</code> if hosted on SharePoint.
+                  <strong>Option A — Delegated Permissions (Recommended for user-shared links):</strong>{' '}
+                  <code className="font-mono bg-slate-100 px-1 rounded">Files.ReadWrite</code> +{' '}
+                  <code className="font-mono bg-slate-100 px-1 rounded">User.Read</code> +{' '}
+                  <code className="font-mono bg-slate-100 px-1 rounded">offline_access</code>, plus Redirect URI{' '}
+                  <code className="font-mono bg-slate-100 px-1 rounded">&lt;your-domain&gt;/api/ms-callback</code>. Then click <strong>Connect Microsoft 365 Account</strong> once in Edit settings.
+                </li>
+                <li>
+                  <strong>Option B — Application Permissions (App-only):</strong>{' '}
+                  <code className="font-mono bg-slate-100 px-1 rounded">Files.ReadWrite.All</code> &amp;{' '}
+                  <code className="font-mono bg-slate-100 px-1 rounded">Sites.ReadWrite.All</code> with Admin Consent.
                 </li>
               </ul>
             </div>
@@ -51,14 +56,14 @@ export default function MicrosoftExcelNoticeBoard({ defaultOpen = false }: Props
           <div className="bg-white rounded-xl p-2.5 border border-sky-100">
             <p className="font-bold text-slate-900">2. Workbook Link or File Path</p>
             <p className="text-slate-600 mt-0.5">
-              Open the <code className="font-mono">.xlsx</code> file in OneDrive / SharePoint → click <strong>Share → Copy Link</strong> and paste into <strong>Excel Workbook Share URL</strong> (or specify the owner&apos;s M365 Email + file path).
+              Open the <code className="font-mono">.xlsx</code> file in OneDrive / SharePoint → click <strong>Share → Copy Link</strong> and paste into <strong>OneDrive / SharePoint Excel Share Link</strong>.
             </p>
           </div>
 
           <div className="bg-white rounded-xl p-2.5 border border-sky-100">
-            <p className="font-bold text-slate-900">3. Worksheets &amp; Columns</p>
+            <p className="font-bold text-slate-900">3. Worksheets &amp; Live Sync</p>
             <p className="text-slate-600 mt-0.5">
-              Every visible worksheet tab in the workbook automatically syncs every 60 seconds as a campaign tab (using your existing <code className="font-mono">Date</code>, <code className="font-mono">Name</code>, <code className="font-mono">Phone</code>, <code className="font-mono">Followup 1-3</code>, and custom question columns).
+              Every visible worksheet tab in the workbook syncs automatically every 60 seconds as a campaign tab.
             </p>
           </div>
         </div>
