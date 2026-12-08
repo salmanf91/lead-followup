@@ -38,6 +38,7 @@ const HEADER_SCORE_TOKENS = [
   'phone_number',
   'phone',
   'created_time',
+  'lead status',
   'lead_status',
   'ad_name',
   'campaign_name',
@@ -163,7 +164,19 @@ function mapHeaders(rawHeaders: string[]) {
     gradeIdx = headers.findIndex((h) => h.includes('?'));
   }
 
-  let feedbackIdx = headers.findIndex((h) => ['feedback', 'remarks', 'remark', 'outcome', 'status', 'lead_status', 'حالة'].includes(h));
+  // Prioritize explicit Status / Lead Status dropdown columns ahead of Remark / Feedback columns
+  const statusExactTokens = new Set(['lead status', 'lead_status', 'leadstatus', 'status', 'حالة', 'outcome', 'feedback']);
+  let feedbackIdx = headers.findIndex((h) => statusExactTokens.has(h));
+  if (feedbackIdx === -1) {
+    feedbackIdx = headers.findIndex(
+      (h) =>
+        /\blead[\s_-]*status\b/i.test(h) ||
+        (/\bstatus\b/i.test(h) && !/\bcall[\s_-]*status\b/i.test(h) && !/\bad[\s_-]*status\b/i.test(h))
+    );
+  }
+  if (feedbackIdx === -1) {
+    feedbackIdx = headers.findIndex((h) => ['remarks', 'remark'].includes(h));
+  }
   if (feedbackIdx === -1) {
     feedbackIdx = headers.findIndex((h) => h.includes('feedback') || h.includes('remark') || h.includes('status'));
   }
