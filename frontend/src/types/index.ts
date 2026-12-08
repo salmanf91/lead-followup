@@ -126,6 +126,7 @@ export interface DashboardOverview {
     displayOrder: number;
     isActive?: boolean;
     totalLeads: number;
+    todayLeads?: number;
     followedCount: number;
     followedPercent: number;
     positiveCount: number;

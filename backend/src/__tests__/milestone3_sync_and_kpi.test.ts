@@ -516,6 +516,7 @@ describe('Milestone 3 — Hybrid Sync Engine & KPI Aggregation', () => {
               tab_name: 'Campaign 1',
               display_order: 0,
               total_leads: 60,
+              today_leads: 4,
               followed_count: 45,
               positive_count: 25,
               answered_count: 35,
@@ -560,6 +561,7 @@ describe('Milestone 3 — Hybrid Sync Engine & KPI Aggregation', () => {
       expect(overview.kpiCards.daysToFirstContact).toBe(1.5);
       expect(overview.feedbackSplit.positive.percent).toBe(40);
       expect(overview.campaigns.length).toBe(1);
+      expect(overview.campaigns[0].todayLeads).toBe(4);
       expect(overview.priorityLeads.length).toBe(1);
     });
   });
