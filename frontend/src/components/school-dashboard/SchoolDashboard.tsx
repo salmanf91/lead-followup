@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Building2,
   Users,
@@ -153,7 +153,20 @@ export default function SchoolDashboard({
   const [refreshLeadsCounter, setRefreshLeadsCounter] = useState<number>(0);
   const [showInactiveCampaigns, setShowInactiveCampaigns] = useState<boolean>(false);
   const [togglingCampaignId, setTogglingCampaignId] = useState<string | null>(null);
-  const [intakeWindowDays, setIntakeWindowDays] = useState<number>(31);
+  const [intakeFilter, setIntakeFilter] = useState<'TODAY' | '14D' | '1M' | '60D' | '90D' | '180D' | 'ALL'>('1M');
+  const [showMoreIntakeMenu, setShowMoreIntakeMenu] = useState<boolean>(false);
+  const moreIntakeMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!showMoreIntakeMenu) return;
+    const handleClickOutside = (event: MouseEvent) => {
+      if (moreIntakeMenuRef.current && !moreIntakeMenuRef.current.contains(event.target as Node)) {
+        setShowMoreIntakeMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [showMoreIntakeMenu]);
 
   // First-row KPI counter -> Priority Leads section filter state
   const [priorityCounterFilter, setPriorityCounterFilter] = useState<PriorityCounterFilter>('PRIORITY');
@@ -1228,20 +1241,41 @@ export default function SchoolDashboard({
           )}
         </div>
 
-        {/* 6c. New leads per day (By Sheet Date column) */}
+        {/* 6c. Leads Count Graph (Today: campaign-wise; 14 Days / 1 Month / More: date-wise) */}
         {(() => {
+          const isCampaignMode = intakeFilter === 'TODAY';
+          const moreOptions: Array<{ key: '60D' | '90D' | '180D' | 'ALL'; label: string; shortLabel: string }> = [
+            { key: '60D', label: 'Last 60 Days', shortLabel: '60 Days' },
+            { key: '90D', label: 'Last 90 Days', shortLabel: '90 Days' },
+            { key: '180D', label: 'Last 6 Months', shortLabel: '6 Months' },
+            { key: 'ALL', label: 'All Time', shortLabel: 'All Time' },
+          ];
+          const activeMoreOption = moreOptions.find((o) => o.key === intakeFilter) || null;
+
+          const windowDaysMap: Record<Exclude<typeof intakeFilter, 'TODAY' | 'ALL'>, number> = {
+            '14D': 14,
+            '1M': 31,
+            '60D': 60,
+            '90D': 90,
+            '180D': 180,
+          };
+
           const rawMap = new Map<string, number>();
           for (const d of dailyIntake) {
             if (d.date) rawMap.set(d.date.slice(0, 10), (rawMap.get(d.date.slice(0, 10)) || 0) + d.count);
           }
           const sortedDates = Array.from(rawMap.keys()).sort();
           const series: Array<{ date: string; count: number }> = [];
-          if (sortedDates.length > 0) {
+          if (!isCampaignMode && sortedDates.length > 0) {
             const minDate = new Date(`${sortedDates[0]}T00:00:00Z`);
             const endDate = new Date(`${sortedDates[sortedDates.length - 1]}T00:00:00Z`);
-            const candidateStart = new Date(endDate);
-            candidateStart.setUTCDate(candidateStart.getUTCDate() - (intakeWindowDays - 1));
-            const startDate = minDate > candidateStart ? minDate : candidateStart;
+            let startDate = minDate;
+            if (intakeFilter !== 'ALL') {
+              const days = windowDaysMap[intakeFilter];
+              const candidateStart = new Date(endDate);
+              candidateStart.setUTCDate(candidateStart.getUTCDate() - (days - 1));
+              startDate = minDate > candidateStart ? minDate : candidateStart;
+            }
             const cursor = new Date(startDate);
             while (cursor <= endDate) {
               const iso = cursor.toISOString().slice(0, 10);
@@ -1250,7 +1284,18 @@ export default function SchoolDashboard({
             }
           }
 
-          const maxCount = Math.max(...series.map((d) => d.count), 1);
+          const campaignBars = campaigns
+            .filter((c) => c.isActive !== false || (c.todayLeads || 0) > 0)
+            .map((c) => ({
+              id: c.id,
+              name: c.tabName,
+              todayLeads: c.todayLeads || 0,
+              totalLeads: c.totalLeads || 0,
+            }));
+
+          const todayTotal = campaignBars.reduce((sum, c) => sum + c.todayLeads, 0);
+          const maxDateCount = Math.max(...series.map((d) => d.count), 1);
+          const maxCampaignCount = Math.max(...campaignBars.map((c) => c.todayLeads), 1);
           const unclearCount = data?.dailyIntakeUnclearCount ?? 0;
 
           const formatShortDay = (iso: string) => {
@@ -1259,6 +1304,26 @@ export default function SchoolDashboard({
             return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
           };
 
+          const tz = tenantConfig?.timezone || 'UTC';
+          let todayLabel = 'Today';
+          try {
+            todayLabel = new Date().toLocaleDateString('en-GB', {
+              day: 'numeric',
+              month: 'short',
+              year: 'numeric',
+              timeZone: tz,
+            });
+          } catch {
+            todayLabel = new Date().toLocaleDateString('en-GB', {
+              day: 'numeric',
+              month: 'short',
+              year: 'numeric',
+            });
+          }
+
+          const labelStep =
+            series.length <= 18 ? 1 : series.length <= 40 ? 2 : Math.ceil(series.length / 16);
+
           return (
             <div id="section-intake" className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-xs space-y-4 scroll-mt-36">
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1266,38 +1331,171 @@ export default function SchoolDashboard({
                   <div className="flex items-center gap-2.5">
                     <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
                       <Calendar className="w-4 h-4 text-[#2563EB]" />
-                      <span>New leads per day</span>
+                      <span>Leads Count</span>
                     </h3>
                     <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-[#2563EB] border border-blue-200/70 tabular-nums">
-                      {(kpis?.totalLeads || 0).toLocaleString()} total leads
+                      {isCampaignMode
+                        ? `${todayTotal.toLocaleString()} ${todayTotal === 1 ? 'lead' : 'leads'} today`
+                        : `${(kpis?.totalLeads || 0).toLocaleString()} total leads`}
                     </span>
                   </div>
                   <p className="text-xs text-slate-500 mt-1">
-                    By the Date column. {unclearCount} {unclearCount === 1 ? 'lead' : 'leads'} with no or unclear date{' '}
-                    {unclearCount === 1 ? 'is' : 'are'} left out of this chart only. Days with no new lead show as empty.
+                    {isCampaignMode ? (
+                      <>
+                        Campaign-wise lead counts for {todayLabel} ({tz}). Click any campaign bar to filter the dashboard.
+                      </>
+                    ) : (
+                      <>
+                        Date-wise lead counts by the Date column. {unclearCount}{' '}
+                        {unclearCount === 1 ? 'lead' : 'leads'} with no or unclear date{' '}
+                        {unclearCount === 1 ? 'is' : 'are'} left out of this chart only. Days with no new lead show as empty.
+                      </>
+                    )}
                   </p>
                 </div>
 
                 <div className="inline-flex items-center bg-slate-100 p-0.5 rounded-xl border border-slate-200/70 text-[11px] font-semibold">
-                  {[14, 31, 60].map((d) => (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIntakeFilter('TODAY');
+                      setShowMoreIntakeMenu(false);
+                    }}
+                    className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                      intakeFilter === 'TODAY'
+                        ? 'bg-white text-[#10457C] shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Today
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIntakeFilter('14D');
+                      setShowMoreIntakeMenu(false);
+                    }}
+                    className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                      intakeFilter === '14D'
+                        ? 'bg-white text-[#10457C] shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    14 Days
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIntakeFilter('1M');
+                      setShowMoreIntakeMenu(false);
+                    }}
+                    className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                      intakeFilter === '1M'
+                        ? 'bg-white text-[#10457C] shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    1 Month
+                  </button>
+                  <div className="relative" ref={moreIntakeMenuRef}>
                     <button
-                      key={d}
                       type="button"
-                      onClick={() => setIntakeWindowDays(d)}
-                      className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
-                        intakeWindowDays === d
+                      onClick={() => setShowMoreIntakeMenu((prev) => !prev)}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                        activeMoreOption
                           ? 'bg-white text-[#10457C] shadow-2xs'
                           : 'text-slate-600 hover:text-slate-900'
                       }`}
                     >
-                      {d}d
+                      <span>{activeMoreOption ? activeMoreOption.shortLabel : 'More'}</span>
+                      <ChevronDown className="w-3 h-3" />
                     </button>
-                  ))}
+                    {showMoreIntakeMenu && (
+                      <div className="absolute right-0 mt-1.5 w-36 bg-white rounded-xl border border-slate-200 shadow-lg py-1 z-20">
+                        {moreOptions.map((opt) => (
+                          <button
+                            key={opt.key}
+                            type="button"
+                            onClick={() => {
+                              setIntakeFilter(opt.key);
+                              setShowMoreIntakeMenu(false);
+                            }}
+                            className={`w-full text-left px-3 py-1.5 text-[11px] font-semibold transition cursor-pointer ${
+                              intakeFilter === opt.key
+                                ? 'bg-blue-50 text-[#10457C]'
+                                : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
 
               <div className="bg-slate-50/40 border border-slate-200/70 rounded-2xl p-4 sm:p-5">
-                {series.length === 0 ? (
+                {isCampaignMode ? (
+                  campaignBars.length === 0 ? (
+                    <div className="h-36 flex items-center justify-center text-xs text-slate-400">
+                      No active campaigns available yet.
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto pb-1">
+                      <div
+                        className="h-44 flex items-end gap-2.5 sm:gap-3 pt-6"
+                        style={{ minWidth: `${Math.max(480, campaignBars.length * 72)}px` }}
+                      >
+                        {campaignBars.map((bar) => {
+                          const heightPct =
+                            bar.todayLeads > 0 ? Math.max(8, Math.round((bar.todayLeads / maxCampaignCount) * 100)) : 0;
+                          const isSelected = selectedCampaignId === bar.id;
+                          return (
+                            <button
+                              key={bar.id}
+                              type="button"
+                              onClick={() =>
+                                setSelectedCampaignId(selectedCampaignId === bar.id ? 'ALL' : bar.id)
+                              }
+                              className="flex-1 min-w-[60px] h-full flex flex-col justify-end items-center group cursor-pointer"
+                              title={`${bar.name}: ${bar.todayLeads} lead${bar.todayLeads === 1 ? '' : 's'} today (${bar.totalLeads} total)`}
+                            >
+                              <div className="w-full flex-1 flex flex-col justify-end items-center">
+                                <span
+                                  className={`text-[10px] font-bold tabular-nums mb-1 leading-none ${
+                                    bar.todayLeads > 0 ? 'text-slate-700' : 'text-slate-400'
+                                  }`}
+                                >
+                                  {bar.todayLeads}
+                                </span>
+                                {bar.todayLeads > 0 && (
+                                  <div
+                                    style={{ height: `${heightPct}%` }}
+                                    className={`w-full max-w-[34px] rounded-t-md transition-all duration-200 ${
+                                      isSelected
+                                        ? 'bg-[#10457C] ring-2 ring-blue-300'
+                                        : 'bg-[#2563EB] group-hover:bg-[#1D4ED8]'
+                                    }`}
+                                  />
+                                )}
+                              </div>
+                              <div className="w-full border-t border-slate-200/70 mt-1.5 pt-1 text-center">
+                                <span
+                                  className={`text-[10px] font-semibold block truncate max-w-[96px] mx-auto ${
+                                    isSelected ? 'text-[#10457C] font-bold' : 'text-slate-600'
+                                  }`}
+                                >
+                                  {bar.name}
+                                </span>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )
+                ) : series.length === 0 ? (
                   <div className="h-36 flex items-center justify-center text-xs text-slate-400">
                     No dated leads available for {activeCampaignName} yet.
                   </div>
@@ -1308,9 +1506,8 @@ export default function SchoolDashboard({
                       style={{ minWidth: `${Math.max(580, series.length * 26)}px` }}
                     >
                       {series.map((bar, idx) => {
-                        const heightPct = bar.count > 0 ? Math.max(8, Math.round((bar.count / maxCount) * 100)) : 0;
-                        const showLabel =
-                          series.length <= 18 || idx % 2 === 0 || idx === series.length - 1;
+                        const heightPct = bar.count > 0 ? Math.max(8, Math.round((bar.count / maxDateCount) * 100)) : 0;
+                        const showLabel = idx % labelStep === 0 || idx === series.length - 1;
                         return (
                           <div
                             key={bar.date}

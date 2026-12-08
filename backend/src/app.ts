@@ -7,6 +7,7 @@ import { superAdminRouter } from './routes/superAdminRoutes.js';
 import { dashboardRouter } from './routes/dashboardRoutes.js';
 import { leadRouter } from './routes/leadRoutes.js';
 import { schoolAdminRouter } from './routes/schoolAdminRoutes.js';
+import { handleMicrosoftOAuthCallback } from './routes/microsoftAuthRoutes.js';
 import { tenantResolver } from './middleware/tenantResolver.js';
 import { authenticateJWT, requireRoles } from './middleware/auth.js';
 import { checkDbConnection } from './db/index.js';
@@ -36,6 +37,9 @@ export function createApp(): Express {
       database: dbOk ? 'connected' : 'disconnected',
     });
   });
+
+  // Public Microsoft OAuth2 authorization code callback (verified via signed state JWT)
+  app.get('/api/ms-callback', handleMicrosoftOAuthCallback);
 
   // Subdomain and tenant resolution middleware
   app.use(tenantResolver);

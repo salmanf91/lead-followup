@@ -40,7 +40,7 @@ export async function writeBackNoteToSheet(params: IWriteBackParams): Promise<bo
     let activeReader: ISheetReader;
     let sheetTarget: string;
     if (data_mode === 'MICROSOFT_EXCEL' && excel_config) {
-      activeReader = new MicrosoftExcelService(excel_config);
+      activeReader = new MicrosoftExcelService(excel_config, tenantId);
       sheetTarget = JSON.stringify(excel_config);
     } else if (google_sheet_id) {
       activeReader = defaultSheetsService;

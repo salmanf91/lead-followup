@@ -9,7 +9,12 @@ export interface ExcelConfig {
   msTenantId?: string | null;
   msClientId?: string | null;
   msClientSecretEnc?: string | null;
+  msRedirectUri?: string | null;
+  msRefreshTokenEnc?: string | null;
   hasClientSecret?: boolean;
+  hasRefreshToken?: boolean;
+  connectedEmail?: string | null;
+  connectedAt?: string | null;
 }
 export type TenantStatus = 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED';
 export type PlanType = 'ONE_TIME' | 'ANNUAL';

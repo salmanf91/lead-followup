@@ -50,7 +50,9 @@ export interface DashboardOverview {
     id: string;
     tabName: string;
     displayOrder: number;
+    isActive?: boolean;
     totalLeads: number;
+    todayLeads: number;
     followedCount: number;
     followedPercent: number;
     positiveCount: number;
@@ -239,7 +241,8 @@ export async function getDashboardOverview(
   const stage2Waiting = Math.max(0, stage1Completed - stage2Completed);
   const stage3Waiting = Math.max(0, stage2Completed - stage3Completed);
 
-  // 4. Campaign Matrix
+  // 4. Campaign Matrix (includes today's lead count per campaign in tenant timezone)
+  const tenantTimezone = (tenant.timezone || 'UTC').trim() || 'UTC';
   const campaignsRes = await query(
     `SELECT
        c.id,
@@ -247,6 +250,10 @@ export async function getDashboardOverview(
        c.display_order,
        c.is_active,
        COUNT(l.id)::int AS total_leads,
+       COUNT(l.id) FILTER (
+         WHERE COALESCE(l.lead_date, (l.created_at AT TIME ZONE COALESCE(NULLIF($2, ''), 'UTC'))::date)
+               = (NOW() AT TIME ZONE COALESCE(NULLIF($2, ''), 'UTC'))::date
+       )::int AS today_leads,
        COUNT(l.id) FILTER (WHERE l.feedback_status <> 'NOT_CONTACTED' OR EXISTS (SELECT 1 FROM follow_up_notes WHERE lead_id = l.id AND stage >= 1))::int AS followed_count,
        COUNT(l.id) FILTER (WHERE l.feedback_status = 'POSITIVE')::int AS positive_count,
        COUNT(l.id) FILTER (WHERE l.feedback_status IN ('POSITIVE', 'NEGATIVE'))::int AS answered_count
@@ -255,11 +262,12 @@ export async function getDashboardOverview(
      WHERE c.tenant_id = $1
      GROUP BY c.id, c.tab_name, c.display_order, c.is_active
      ORDER BY c.display_order ASC, c.tab_name ASC`,
-    [tenantId]
+    [tenantId, tenantTimezone]
   );
 
   const campaigns = campaignsRes.rows.map((c) => {
     const campTotal = Number(c.total_leads || 0);
+    const campToday = Number(c.today_leads || 0);
     const campFollowed = Number(c.followed_count || 0);
     const campPositive = Number(c.positive_count || 0);
     const campAnswered = Number(c.answered_count || 0);
@@ -270,6 +278,7 @@ export async function getDashboardOverview(
       displayOrder: Number(c.display_order || 0),
       isActive: c.is_active !== false,
       totalLeads: campTotal,
+      todayLeads: campToday,
       followedCount: campFollowed,
       followedPercent: campTotal > 0 ? Math.round((campFollowed / campTotal) * 100) : 0,
       positiveCount: campPositive,

@@ -390,7 +390,7 @@ export async function syncTenant(
       if (!hasTarget) {
         throw new Error('Microsoft Excel workbook location is not configured for this tenant');
       }
-      activeReader = sheetReader || new MicrosoftExcelService(excelCfg);
+      activeReader = sheetReader || new MicrosoftExcelService(excelCfg, tenantId);
       sheetTarget = JSON.stringify(excelCfg);
     } else if (tenant.data_mode === 'HYBRID_SHEET') {
       if (!tenant.google_sheet_id) {
