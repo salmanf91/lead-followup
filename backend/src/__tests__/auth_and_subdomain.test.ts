@@ -32,7 +32,7 @@ describe('Milestone 1 — Subdomain Resolver, Auth & RBAC', () => {
       expect(res.status).toBe(200);
       expect(res.body).toEqual({
         isAdmin: true,
-        dashboardTitle: 'Super Admin Portal',
+        dashboardTitle: 'Workspace Sign In',
       });
     });
 
@@ -134,7 +134,7 @@ describe('Milestone 1 — Subdomain Resolver, Auth & RBAC', () => {
 
       expect(adminRes.status).toBe(200);
       expect(adminRes.body.isAdmin).toBe(true);
-      expect(adminRes.body.dashboardTitle).toBe('Super Admin Portal');
+      expect(adminRes.body.dashboardTitle).toBe('Workspace Sign In');
 
       vi.mocked(db.query).mockResolvedValueOnce({
         rows: [
