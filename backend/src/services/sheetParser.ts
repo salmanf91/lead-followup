@@ -151,7 +151,7 @@ export const DEFAULT_KEYWORD_RULES: Required<Omit<KeywordRules, 'positiveConvert
     'do not contact',
     'do not call',
     "don't call",
-    'no response',
+    'no response (dead',
   ],
   invalidDuplicate: [
     'duplicate',
@@ -190,6 +190,9 @@ export const DEFAULT_KEYWORD_RULES: Required<Omit<KeywordRules, 'positiveConvert
   answeredNoDecision: [
     'answered',
     'calls back',
+    'call back',
+    'callback',
+    'call later',
     'planning for next year',
     'scholarship',
     'doubt',
@@ -328,8 +331,58 @@ export function parseFollowUpCell(cellContent: string | null | undefined, stage:
   return parsedNotes;
 }
 
+const NEUTRAL_FEEDBACK_TOKENS = new Set(['created', 'new', 'open', 'na', 'n/a', 'none', '-', '--', 'blank']);
+
+const EXPLICIT_PENDING_STATUS_TOKENS = [
+  'no response',
+  'call later',
+  'callback',
+  'call back',
+  'follow up',
+  'follow-up',
+  'followup',
+  'pending',
+  'in progress',
+  'in communication',
+  'contacted',
+  'other',
+  'no answer',
+  'unreachable',
+  'not reachable',
+  'busy',
+  'switched off',
+  'voicemail',
+  'voice mail',
+];
+
+function containsKeyword(text: string, keywords: string[]): boolean {
+  return keywords.some((kw) => text.includes(kw.toLowerCase()));
+}
+
+function resolvePendingSubstatus(
+  content: string,
+  rules: Required<KeywordRules>,
+  fbLower = ''
+): PendingSubstatus {
+  if (containsKeyword(content, rules.calledNoAnswer)) {
+    return 'CALLED_NO_ANSWER';
+  }
+  if (containsKeyword(content, rules.msgNoReply)) {
+    return 'MSG_NO_REPLY';
+  }
+  if (containsKeyword(content, rules.answeredNoDecision)) {
+    return 'ANSWERED_NO_DECISION';
+  }
+  if (fbLower.includes('no response') || fbLower.includes('no answer')) {
+    return 'CALLED_NO_ANSWER';
+  }
+  return 'OTHER';
+}
+
 /**
- * Classifies feedback status and pending substatus from raw sheet feedback column and accumulated notes.
+ * Classifies feedback status and pending substatus from raw sheet feedback / Lead Status column and accumulated notes.
+ * When the Lead Status / feedback column explicitly carries a recognized status (e.g. a sheet dropdown value),
+ * that status takes precedence over free-text follow-up notes.
  */
 export function classifyLeadStatus(
   sheetFeedback: string | null | undefined,
@@ -342,7 +395,7 @@ export function classifyLeadStatus(
   positiveSubstatus: PositiveSubstatus | null;
   closedReason: ClosedReason | null;
 } {
-  const rules = {
+  const rules: Required<KeywordRules> = {
     positive: [...(customRules?.positive || []), ...DEFAULT_KEYWORD_RULES.positive],
     positiveConverted: [...(customRules?.positiveConverted || []), ...DEFAULT_CONVERTED_KEYWORDS],
     negative: [...(customRules?.negative || []), ...DEFAULT_KEYWORD_RULES.negative],
@@ -353,23 +406,22 @@ export function classifyLeadStatus(
   };
 
   const rawFbClean = (sheetFeedback || '').trim();
-  const NEUTRAL_FEEDBACK_TOKENS = new Set(['created', 'new', 'open', 'na', 'n/a', 'none', '-', '--']);
   const effectiveFeedback = NEUTRAL_FEEDBACK_TOKENS.has(rawFbClean.toLowerCase()) ? '' : rawFbClean;
+  const fbLower = effectiveFeedback.replace(/\s+/g, ' ').toLowerCase();
 
-  const combinedContent = [effectiveFeedback, ...allNotesText]
-    .join(' ')
-    .replace(/\s+/g, ' ')
-    .toLowerCase();
+  const notesJoined = allNotesText.join(' ').replace(/\s+/g, ' ').toLowerCase();
+  const combinedContent = [fbLower, notesJoined].filter(Boolean).join(' ').trim();
 
   // If no meaningful feedback and zero notes -> NOT_CONTACTED
-  if (!combinedContent.trim()) {
+  if (!combinedContent) {
     return { feedbackStatus: 'NOT_CONTACTED', pendingSubstatus: null, positiveSubstatus: null, closedReason: null };
   }
 
-  // 1. Check for INVALID_DUPLICATE
   const fallbackNoteText = allNotesText.length > 0 ? allNotesText[allNotesText.length - 1] : combinedContent;
-  for (const kw of rules.invalidDuplicate) {
-    if (combinedContent.includes(kw.toLowerCase())) {
+
+  // 1. Prioritize explicit Lead Status / dropdown values when present
+  if (fbLower) {
+    if (containsKeyword(fbLower, rules.invalidDuplicate)) {
       return {
         feedbackStatus: 'INVALID_DUPLICATE',
         pendingSubstatus: null,
@@ -377,11 +429,8 @@ export function classifyLeadStatus(
         closedReason: classifyClosedReason(fallbackNoteText, 'INVALID_DUPLICATE', hasPhone, effectiveFeedback),
       };
     }
-  }
 
-  // 2. Check for NEGATIVE (Negative check before positive to avoid "not interested" matching "interested")
-  for (const kw of rules.negative) {
-    if (combinedContent.includes(kw.toLowerCase())) {
+    if (containsKeyword(fbLower, rules.negative)) {
       return {
         feedbackStatus: 'NEGATIVE',
         pendingSubstatus: null,
@@ -389,50 +438,63 @@ export function classifyLeadStatus(
         closedReason: classifyClosedReason(fallbackNoteText, 'NEGATIVE', hasPhone, effectiveFeedback),
       };
     }
-  }
 
-  // 3. Check for POSITIVE (distinguishing Converted vs Interested)
-  for (const kw of rules.positiveConverted) {
-    if (combinedContent.includes(kw.toLowerCase())) {
+    if (containsKeyword(fbLower, rules.positiveConverted)) {
       return { feedbackStatus: 'POSITIVE', pendingSubstatus: null, positiveSubstatus: 'CONVERTED', closedReason: null };
     }
-  }
 
-  for (const kw of rules.positive) {
-    if (combinedContent.includes(kw.toLowerCase())) {
-      return { feedbackStatus: 'POSITIVE', pendingSubstatus: null, positiveSubstatus: 'INTERESTED', closedReason: null };
+    if (containsKeyword(fbLower, rules.positive)) {
+      const upgradedToConverted = containsKeyword(notesJoined, rules.positiveConverted);
+      return {
+        feedbackStatus: 'POSITIVE',
+        pendingSubstatus: null,
+        positiveSubstatus: upgradedToConverted ? 'CONVERTED' : 'INTERESTED',
+        closedReason: null,
+      };
+    }
+
+    if (EXPLICIT_PENDING_STATUS_TOKENS.some((tok) => fbLower.includes(tok))) {
+      return {
+        feedbackStatus: 'PENDING',
+        pendingSubstatus: resolvePendingSubstatus(combinedContent, rules, fbLower),
+        positiveSubstatus: null,
+        closedReason: null,
+      };
     }
   }
 
-  // 4. Default to PENDING if notes or feedback exist but no clear positive/negative
-  // Now classify pending substatus
-  let substatus: PendingSubstatus = 'OTHER';
-
-  for (const kw of rules.calledNoAnswer) {
-    if (combinedContent.includes(kw.toLowerCase())) {
-      substatus = 'CALLED_NO_ANSWER';
-      break;
-    }
+  // 2. Fallback classification across notes (and any unrecognized free-text feedback)
+  if (containsKeyword(combinedContent, rules.invalidDuplicate)) {
+    return {
+      feedbackStatus: 'INVALID_DUPLICATE',
+      pendingSubstatus: null,
+      positiveSubstatus: null,
+      closedReason: classifyClosedReason(fallbackNoteText, 'INVALID_DUPLICATE', hasPhone, effectiveFeedback),
+    };
   }
 
-  if (substatus === 'OTHER') {
-    for (const kw of rules.msgNoReply) {
-      if (combinedContent.includes(kw.toLowerCase())) {
-        substatus = 'MSG_NO_REPLY';
-        break;
-      }
-    }
+  if (containsKeyword(combinedContent, rules.negative)) {
+    return {
+      feedbackStatus: 'NEGATIVE',
+      pendingSubstatus: null,
+      positiveSubstatus: null,
+      closedReason: classifyClosedReason(fallbackNoteText, 'NEGATIVE', hasPhone, effectiveFeedback),
+    };
   }
 
-  if (substatus === 'OTHER') {
-    for (const kw of rules.answeredNoDecision) {
-      if (combinedContent.includes(kw.toLowerCase())) {
-        substatus = 'ANSWERED_NO_DECISION';
-        break;
-      }
-    }
+  if (containsKeyword(combinedContent, rules.positiveConverted)) {
+    return { feedbackStatus: 'POSITIVE', pendingSubstatus: null, positiveSubstatus: 'CONVERTED', closedReason: null };
   }
 
-  return { feedbackStatus: 'PENDING', pendingSubstatus: substatus, positiveSubstatus: null, closedReason: null };
+  if (containsKeyword(combinedContent, rules.positive)) {
+    return { feedbackStatus: 'POSITIVE', pendingSubstatus: null, positiveSubstatus: 'INTERESTED', closedReason: null };
+  }
+
+  return {
+    feedbackStatus: 'PENDING',
+    pendingSubstatus: resolvePendingSubstatus(combinedContent, rules, fbLower),
+    positiveSubstatus: null,
+    closedReason: null,
+  };
 }
 

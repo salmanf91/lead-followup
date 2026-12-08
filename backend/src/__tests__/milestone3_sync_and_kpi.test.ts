@@ -164,6 +164,30 @@ describe('Milestone 3 — Hybrid Sync Engine & KPI Aggregation', () => {
       expect(pendingDecision.feedbackStatus).toBe('PENDING');
       expect(pendingDecision.pendingSubstatus).toBe('ANSWERED_NO_DECISION');
     });
+
+    it('prioritizes explicit Lead Status dropdown values ahead of follow-up notes', () => {
+      const noResp = classifyLeadStatus('No Response', ['No Answer']);
+      expect(noResp.feedbackStatus).toBe('PENDING');
+      expect(noResp.pendingSubstatus).toBe('CALLED_NO_ANSWER');
+
+      const noRespInvalidNote = classifyLeadStatus('No Response', ['Invalid number']);
+      expect(noRespInvalidNote.feedbackStatus).toBe('PENDING');
+
+      const callLater = classifyLeadStatus('Call Later', ['Will call back later']);
+      expect(callLater.feedbackStatus).toBe('PENDING');
+      expect(callLater.pendingSubstatus).toBe('ANSWERED_NO_DECISION');
+
+      const otherStatus = classifyLeadStatus('Other', ['distance is the concern']);
+      expect(otherStatus.feedbackStatus).toBe('PENDING');
+      expect(otherStatus.pendingSubstatus).toBe('OTHER');
+
+      const interestedOverNote = classifyLeadStatus('Interested', ['No Answer']);
+      expect(interestedOverNote.feedbackStatus).toBe('POSITIVE');
+      expect(interestedOverNote.positiveSubstatus).toBe('INTERESTED');
+
+      const notInterestedOverNote = classifyLeadStatus('Not interested', ['Looking for vacancy']);
+      expect(notInterestedOverNote.feedbackStatus).toBe('NEGATIVE');
+    });
   });
 
   describe('3. Hybrid Sync Engine & Dynamic Campaign Discovery', () => {
@@ -398,6 +422,63 @@ describe('Milestone 3 — Hybrid Sync Engine & KPI Aggregation', () => {
       expect(deleteQueries[0].params[0]).toBe(testTenantId);
       expect(deleteQueries[0].params[1]).toBe('camp-primary');
       expect(deleteQueries[0].params[2]).toHaveLength(3);
+    });
+
+    it('prioritizes "Lead Status " dropdown column over "Remark " column and classifies statuses accurately', async () => {
+      const insertedLeads: any[] = [];
+
+      vi.mocked(db.query).mockImplementation(async (sql: string, params?: any[]) => {
+        if (sql.includes('SELECT * FROM tenants')) {
+          return {
+            rows: [
+              {
+                id: testTenantId,
+                name: 'NIS School',
+                status: 'ACTIVE',
+                data_mode: 'HYBRID_SHEET',
+                google_sheet_id: 'nis-sheet-id',
+                keyword_rules: {},
+              },
+            ],
+          } as any;
+        }
+        if (sql.includes('INSERT INTO campaigns')) {
+          return { rows: [{ id: 'camp-nis-kg' }] } as any;
+        }
+        if (sql.includes('INSERT INTO leads')) {
+          insertedLeads.push(params);
+          return { rows: [{ id: `lead-kg-${insertedLeads.length}` }] } as any;
+        }
+        return { rows: [] } as any;
+      });
+
+      const mockReader: ISheetReader = {
+        async getSpreadsheetTabs() {
+          return ['NIS KG'];
+        },
+        async getSheetData() {
+          return [
+            ['NIS KG Leads'],
+            ['created_time', 'full_name', 'phone_number', 'city', 'which_class_are_you_applying_for?', 'when_would_you_like_to_visit_the_school?', 'Lead Status ', 'Followup -1 ', 'Followup -2 ', 'Remark '],
+            ['2026-12-03T13:50:10+05:30', 'Muskan Thakur', 'p:+916203308256', 'Jamshedpur', 'nursery', 'just_exploring_', 'No Response ', 'No Answer', '', ''],
+            ['2026-12-03T12:40:50+05:30', 'apoorva r', 'p:+919035504022', 'Bangalore', 'ukg', 'this_month', 'Not interested ', 'Looking for vacancy', '', ''],
+            ['2026-12-01T14:31:02+05:30', 'Shilpa Ramachandra', 'p:+918123534191', 'Bengaluru', 'lkg', 'this_week', 'Interested ', 'Looking for LKG', '', ''],
+            ['2026-12-02T10:00:00+05:30', 'Uncontacted Lead', 'p:+919900112233', 'Bengaluru', 'lkg', 'this_week', '', '', '', ''],
+          ];
+        },
+      };
+
+      const res = await syncTenant(testTenantId, mockReader);
+      expect(res.success).toBe(true);
+      expect(res.leadsProcessed).toBe(4);
+
+      // No Response -> PENDING (CALLED_NO_ANSWER), Not interested -> NEGATIVE, Interested -> POSITIVE, Blank -> NOT_CONTACTED
+      expect(insertedLeads[0][8]).toBe('PENDING');
+      expect(insertedLeads[0][9]).toBe('CALLED_NO_ANSWER');
+      expect(insertedLeads[1][8]).toBe('NEGATIVE');
+      expect(insertedLeads[2][8]).toBe('POSITIVE');
+      expect(insertedLeads[2][14]).toBe('INTERESTED');
+      expect(insertedLeads[3][8]).toBe('NOT_CONTACTED');
     });
   });
 
