@@ -1,15 +1,18 @@
 import { Request } from 'express';
 
-const DEFAULT_ADMIN_SUBDOMAINS = ['admin', 'digitalgrowth'];
+const DEFAULT_ADMIN_HOSTS = ['digitalgrowth.chillipages.com'];
+
+function getAdminHostsSet(): Set<string> {
+  const configured = (process.env.ADMIN_HOSTS || DEFAULT_ADMIN_HOSTS.join(','))
+    .split(',')
+    .map((h) => h.trim().toLowerCase().replace(/^www\./, ''))
+    .filter(Boolean);
+  return new Set(configured);
+}
 
 export function isAdminSlug(slug?: string | null): boolean {
   if (!slug) return false;
-  const configured = (process.env.ADMIN_SUBDOMAINS || DEFAULT_ADMIN_SUBDOMAINS.join(','))
-    .split(',')
-    .map((s) => s.trim().toLowerCase())
-    .filter(Boolean);
-  const allowed = configured.length > 0 ? configured : ['admin'];
-  return allowed.includes(slug.trim().toLowerCase());
+  return slug.trim().toLowerCase() === 'admin';
 }
 
 function extractSlugFromHostname(rawHost: string): string | null {
@@ -23,6 +26,12 @@ function extractSlugFromHostname(rawHost: string): string | null {
     return null;
   }
 
+  const adminHosts = getAdminHostsSet();
+  const withoutWww = hostname.replace(/^www\./, '');
+  if (adminHosts.has(hostname) || adminHosts.has(withoutWww)) {
+    return 'admin';
+  }
+
   const parts = hostname.split('.');
 
   // e.g. "admin.localhost" -> parts: ["admin", "localhost"]
@@ -30,7 +39,7 @@ function extractSlugFromHostname(rawHost: string): string | null {
     return parts[0];
   }
 
-  // e.g. "digitalgrowth.chillipages.com" -> "digitalgrowth", "yis.chillipages.com" -> "yis"
+  // e.g. "nis.digitalgrowth.chillipages.com" -> "nis", "yis.platform.com" -> "yis"
   if (parts.length >= 3) {
     if (parts[0] === 'www' && parts.length >= 4) {
       return parts[1];

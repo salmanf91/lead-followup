@@ -127,7 +127,7 @@ describe('Milestone 1 — Subdomain Resolver, Auth & RBAC', () => {
       expect(res.body.slug).toBe('yis');
     });
 
-    it('resolves digitalgrowth.chillipages.com as Super Admin and <slug>.chillipages.com as tenant', async () => {
+    it('resolves digitalgrowth.chillipages.com as Super Admin and <slug>.digitalgrowth.chillipages.com as tenant', async () => {
       const adminRes = await request(app)
         .get('/api/tenant/config')
         .set('Host', 'digitalgrowth.chillipages.com');
@@ -151,7 +151,7 @@ describe('Milestone 1 — Subdomain Resolver, Auth & RBAC', () => {
 
       const tenantRes = await request(app)
         .get('/api/tenant/config')
-        .set('Host', 'nis.chillipages.com');
+        .set('Host', 'nis.digitalgrowth.chillipages.com');
 
       expect(tenantRes.status).toBe(200);
       expect(tenantRes.body.slug).toBe('nis');

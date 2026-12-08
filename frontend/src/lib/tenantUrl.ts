@@ -1,16 +1,16 @@
-const DEFAULT_ADMIN_SUBDOMAINS = ['admin', 'digitalgrowth'];
+const DEFAULT_ADMIN_HOSTS = ['digitalgrowth.chillipages.com'];
 
-function getAdminSubdomainSet(): Set<string> {
-  const configured = (process.env.NEXT_PUBLIC_ADMIN_SUBDOMAINS || DEFAULT_ADMIN_SUBDOMAINS.join(','))
+function getAdminHostsSet(): Set<string> {
+  const configured = (process.env.NEXT_PUBLIC_ADMIN_HOSTS || DEFAULT_ADMIN_HOSTS.join(','))
     .split(',')
-    .map((s) => s.trim().toLowerCase())
+    .map((h) => h.trim().toLowerCase().replace(/^www\./, ''))
     .filter(Boolean);
-  return new Set(configured.length > 0 ? configured : ['admin']);
+  return new Set(configured);
 }
 
 export function isAdminSlug(slug?: string | null): boolean {
   if (!slug) return false;
-  return getAdminSubdomainSet().has(slug.trim().toLowerCase());
+  return slug.trim().toLowerCase() === 'admin';
 }
 
 export function resolveSlugFromHost(hostname: string): string | null {
@@ -22,6 +22,12 @@ export function resolveSlugFromHost(hostname: string): string | null {
     /^(\d{1,3}\.){3}\d{1,3}$/.test(lower)
   ) {
     return null;
+  }
+
+  const adminHosts = getAdminHostsSet();
+  const withoutWww = lower.replace(/^www\./, '');
+  if (adminHosts.has(lower) || adminHosts.has(withoutWww)) {
+    return 'admin';
   }
 
   const parts = lower.split('.');
@@ -39,6 +45,14 @@ export function getPortalBaseDomain(hostname: string): string | null {
   const isIp = /^(\d{1,3}\.){3}\d{1,3}$/.test(lower);
   if (!lower || isIp || lower === 'localhost' || lower === '127.0.0.1') {
     return null;
+  }
+
+  // If currently on an exact Admin root host (e.g. digitalgrowth.chillipages.com),
+  // tenant portals live directly under <slug>.digitalgrowth.chillipages.com
+  const adminHosts = getAdminHostsSet();
+  const withoutWww = lower.replace(/^www\./, '');
+  if (adminHosts.has(lower) || adminHosts.has(withoutWww)) {
+    return withoutWww;
   }
 
   const parts = lower.split('.');
