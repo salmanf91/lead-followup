@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { ChevronDown, ChevronUp, KeyRound, Link2, CheckCircle2, ExternalLink, AlertCircle, RefreshCw } from 'lucide-react';
+import { ChevronDown, ChevronUp, KeyRound, Link2, CheckCircle2, ExternalLink, AlertCircle, RefreshCw, Copy, Check } from 'lucide-react';
 import { ExcelConfig, TenantRecord } from '../../types';
 import { getMicrosoftAuthUrl, exchangeMicrosoftCode, getSuperAdminTenantById } from '../../lib/api';
 import PasswordInput from './PasswordInput';
@@ -39,6 +39,8 @@ export default function MicrosoftExcelFields({
   const [connecting, setConnecting] = useState(false);
   const [connectError, setConnectError] = useState<string | null>(null);
   const [connectSuccess, setConnectSuccess] = useState<string | null>(null);
+  const [generatedAuthUrl, setGeneratedAuthUrl] = useState<string | null>(null);
+  const [copiedAuthUrl, setCopiedAuthUrl] = useState(false);
   const [showManualExchange, setShowManualExchange] = useState(false);
   const [manualCodeOrUrl, setManualCodeOrUrl] = useState('');
   const [exchanging, setExchanging] = useState(false);
@@ -82,6 +84,18 @@ export default function MicrosoftExcelFields({
     setConnectError(null);
     setConnectSuccess(null);
 
+    // Open blank window synchronously during click gesture so Chrome does not block async popup
+    const popup = window.open('about:blank', '_blank', 'width=560,height=700,scrollbars=yes');
+    if (popup) {
+      try {
+        popup.document.write(
+          '<div style="font-family:system-ui,sans-serif;padding:32px;text-align:center;color:#334155"><h3>Connecting to Microsoft 365...</h3><p>Preparing secure sign-in window, please wait.</p></div>'
+        );
+      } catch {
+        // Ignore cross-origin/document write restrictions
+      }
+    }
+
     try {
       if (onBeforeConnect) {
         await onBeforeConnect();
@@ -91,15 +105,30 @@ export default function MicrosoftExcelFields({
         returnUrl: window.location.href,
       });
 
-      const popup = window.open(authUrl, 'ms_oauth_popup', 'width=540,height=680,scrollbars=yes');
-      if (!popup) {
-        // Fallback to direct navigation if popups are blocked
-        window.location.href = authUrl;
+      setGeneratedAuthUrl(authUrl);
+
+      if (popup && !popup.closed) {
+        popup.location.href = authUrl;
+        popup.focus();
       }
     } catch (err: any) {
+      if (popup && !popup.closed) {
+        popup.close();
+      }
       setConnectError(err.message || 'Failed to initiate Microsoft OAuth login');
     } finally {
       setConnecting(false);
+    }
+  };
+
+  const handleCopyAuthUrl = async () => {
+    if (!generatedAuthUrl) return;
+    try {
+      await navigator.clipboard.writeText(generatedAuthUrl);
+      setCopiedAuthUrl(true);
+      setTimeout(() => setCopiedAuthUrl(false), 2000);
+    } catch {
+      window.prompt('Copy Microsoft Sign-In Link:', generatedAuthUrl);
     }
   };
 
@@ -224,6 +253,33 @@ export default function MicrosoftExcelFields({
         {connectSuccess && (
           <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-medium">
             ✓ {connectSuccess}
+          </div>
+        )}
+
+        {generatedAuthUrl && !excelConfig.hasRefreshToken && (
+          <div className="p-2.5 rounded-xl bg-white border border-sky-200 space-y-2">
+            <p className="text-[11px] font-semibold text-slate-700">
+              Sign-in link ready — open it directly or copy and send it to your client to authorize:
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <a
+                href={generatedAuthUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0078D4] hover:bg-[#0063B1] text-white text-[11px] font-bold transition"
+              >
+                <ExternalLink className="w-3 h-3" />
+                <span>Open Microsoft Sign-In</span>
+              </a>
+              <button
+                type="button"
+                onClick={handleCopyAuthUrl}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-semibold transition cursor-pointer"
+              >
+                {copiedAuthUrl ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                <span>{copiedAuthUrl ? 'Copied Link!' : 'Copy Sign-In Link for Client'}</span>
+              </button>
+            </div>
           </div>
         )}
 
