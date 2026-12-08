@@ -1,4 +1,4 @@
-const DEFAULT_ADMIN_HOSTS = ['digitalgrowth.chillipages.com'];
+const DEFAULT_ADMIN_HOSTS = ['digital.chillipages.com'];
 
 function getAdminHostsSet(): Set<string> {
   const configured = (process.env.NEXT_PUBLIC_ADMIN_HOSTS || DEFAULT_ADMIN_HOSTS.join(','))
@@ -47,8 +47,8 @@ export function getPortalBaseDomain(hostname: string): string | null {
     return null;
   }
 
-  // If currently on an exact Admin root host (e.g. digitalgrowth.chillipages.com),
-  // tenant portals live directly under <slug>.digitalgrowth.chillipages.com
+  // If currently on an exact Admin root host (e.g. digital.chillipages.com),
+  // tenant portals live directly under <slug>.digital.chillipages.com
   const adminHosts = getAdminHostsSet();
   const withoutWww = lower.replace(/^www\./, '');
   if (adminHosts.has(lower) || adminHosts.has(withoutWww)) {

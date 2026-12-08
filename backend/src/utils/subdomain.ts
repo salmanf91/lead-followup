@@ -1,6 +1,6 @@
 import { Request } from 'express';
 
-const DEFAULT_ADMIN_HOSTS = ['digitalgrowth.chillipages.com'];
+const DEFAULT_ADMIN_HOSTS = ['digital.chillipages.com'];
 
 function getAdminHostsSet(): Set<string> {
   const configured = (process.env.ADMIN_HOSTS || DEFAULT_ADMIN_HOSTS.join(','))
@@ -39,7 +39,7 @@ function extractSlugFromHostname(rawHost: string): string | null {
     return parts[0];
   }
 
-  // e.g. "nis.digitalgrowth.chillipages.com" -> "nis", "yis.platform.com" -> "yis"
+  // e.g. "nis.digital.chillipages.com" -> "nis", "yis.platform.com" -> "yis"
   if (parts.length >= 3) {
     if (parts[0] === 'www' && parts.length >= 4) {
       return parts[1];
@@ -56,7 +56,7 @@ function extractSlugFromHostname(rawHost: string): string | null {
  * 1. X-Tenant-Slug header (useful for API clients, testing, development)
  * 2. X-Forwarded-Host header
  * 3. Query parameter ?subdomain= or ?tenant= (development convenience)
- * 4. Host header (e.g., "digitalgrowth.chillipages.com" -> "digitalgrowth", "yis.chillipages.com" -> "yis")
+ * 4. Host header (e.g., "digital.chillipages.com" -> "admin", "nis.digital.chillipages.com" -> "nis")
  */
 export function extractTenantSlug(req: Request): string | null {
   // 1. Explicit header override
