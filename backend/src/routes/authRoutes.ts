@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { config } from '../config/index.js';
 import { query } from '../db/index.js';
-import { extractTenantSlug } from '../utils/subdomain.js';
+import { extractTenantSlug, isAdminSlug } from '../utils/subdomain.js';
 import { authenticateJWT } from '../middleware/auth.js';
 import { User, Tenant, JWTPayload } from '../types/index.js';
 
@@ -33,7 +33,7 @@ authRouter.post('/login', async (req: Request, res: Response): Promise<void> => 
     let user: User | null = null;
     let tenant: Tenant | null = null;
 
-    if (slug === 'admin') {
+    if (isAdminSlug(slug)) {
       // Super Admin login
       const result = await query<User>(
         `SELECT * FROM users
@@ -149,6 +149,7 @@ authRouter.post('/logout', (req: Request, res: Response): void => {
     httpOnly: config.cookie.httpOnly,
     secure: config.cookie.secure,
     sameSite: config.cookie.sameSite,
+    domain: config.cookie.domain,
   });
   res.json({ success: true, message: 'Logged out successfully' });
 });

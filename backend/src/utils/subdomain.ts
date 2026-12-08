@@ -1,54 +1,35 @@
 import { Request } from 'express';
 
-/**
- * Extracts subdomain / tenant slug from the request.
- * Priority:
- * 1. X-Tenant-Slug header (useful for API clients, testing, development)
- * 2. Host header (e.g., "yis.domain.com" -> "yis", "admin.domain.com" -> "admin")
- * 3. Query parameter ?subdomain= or ?tenant= (development convenience)
- */
-export function extractTenantSlug(req: Request): string | null {
-  // 1. Explicit header override
-  const headerSlug = req.headers['x-tenant-slug'];
-  if (typeof headerSlug === 'string' && headerSlug.trim()) {
-    return headerSlug.trim().toLowerCase();
-  }
+const DEFAULT_ADMIN_HOSTS = ['digital.chillipages.com'];
 
-  // 1b. Check x-forwarded-host
-  const fwdHost = req.headers['x-forwarded-host'];
-  if (typeof fwdHost === 'string' && fwdHost.trim()) {
-    const fwdHostname = fwdHost.split(':')[0].toLowerCase();
-    const fwdParts = fwdHostname.split('.');
-    if (fwdParts.length >= 3) {
-      return fwdParts[0] === 'www' ? fwdParts[1] : fwdParts[0];
-    }
-    if (fwdParts.length === 2 && fwdParts[1] === 'localhost') {
-      return fwdParts[0];
-    }
-  }
+function getAdminHostsSet(): Set<string> {
+  const configured = (process.env.ADMIN_HOSTS || DEFAULT_ADMIN_HOSTS.join(','))
+    .split(',')
+    .map((h) => h.trim().toLowerCase().replace(/^www\./, ''))
+    .filter(Boolean);
+  return new Set(configured);
+}
 
-  // 2. Query param (dev/test fallback)
-  if (req.query.subdomain && typeof req.query.subdomain === 'string') {
-    return req.query.subdomain.trim().toLowerCase();
-  }
-  if (req.query.tenant && typeof req.query.tenant === 'string') {
-    return req.query.tenant.trim().toLowerCase();
-  }
+export function isAdminSlug(slug?: string | null): boolean {
+  if (!slug) return false;
+  return slug.trim().toLowerCase() === 'admin';
+}
 
-  // 3. Host header
-  const host = req.headers.host;
-  if (!host) return null;
-
-  // Strip port if present
-  const hostname = host.split(':')[0].toLowerCase();
-
-  // If host is an IP address or bare 'localhost', no subdomain is present
+function extractSlugFromHostname(rawHost: string): string | null {
+  const hostname = rawHost.split(':')[0].trim().toLowerCase();
   if (
+    !hostname ||
     hostname === 'localhost' ||
     hostname === '127.0.0.1' ||
     /^(\d{1,3}\.){3}\d{1,3}$/.test(hostname)
   ) {
     return null;
+  }
+
+  const adminHosts = getAdminHostsSet();
+  const withoutWww = hostname.replace(/^www\./, '');
+  if (adminHosts.has(hostname) || adminHosts.has(withoutWww)) {
+    return 'admin';
   }
 
   const parts = hostname.split('.');
@@ -58,9 +39,8 @@ export function extractTenantSlug(req: Request): string | null {
     return parts[0];
   }
 
-  // e.g. "yis.admissions.platform.com" or "yis.platform.com"
+  // e.g. "nis.digital.chillipages.com" -> "nis", "yis.platform.com" -> "yis"
   if (parts.length >= 3) {
-    // If first part is "www", take second if there are enough parts
     if (parts[0] === 'www' && parts.length >= 4) {
       return parts[1];
     }
@@ -68,5 +48,43 @@ export function extractTenantSlug(req: Request): string | null {
   }
 
   return null;
+}
+
+/**
+ * Extracts subdomain / tenant slug from the request.
+ * Priority:
+ * 1. X-Tenant-Slug header (useful for API clients, testing, development)
+ * 2. X-Forwarded-Host header
+ * 3. Query parameter ?subdomain= or ?tenant= (development convenience)
+ * 4. Host header (e.g., "digital.chillipages.com" -> "admin", "nis.digital.chillipages.com" -> "nis")
+ */
+export function extractTenantSlug(req: Request): string | null {
+  // 1. Explicit header override
+  const headerSlug = req.headers['x-tenant-slug'];
+  if (typeof headerSlug === 'string' && headerSlug.trim()) {
+    return headerSlug.trim().toLowerCase();
+  }
+
+  // 2. X-Forwarded-Host header
+  const fwdHost = req.headers['x-forwarded-host'];
+  if (typeof fwdHost === 'string' && fwdHost.trim()) {
+    const firstForwarded = fwdHost.split(',')[0].trim();
+    const fwdSlug = extractSlugFromHostname(firstForwarded);
+    if (fwdSlug) return fwdSlug;
+  }
+
+  // 3. Query param (dev/test fallback)
+  if (req.query.subdomain && typeof req.query.subdomain === 'string') {
+    return req.query.subdomain.trim().toLowerCase();
+  }
+  if (req.query.tenant && typeof req.query.tenant === 'string') {
+    return req.query.tenant.trim().toLowerCase();
+  }
+
+  // 4. Host header
+  const host = req.headers.host;
+  if (!host) return null;
+
+  return extractSlugFromHostname(host);
 }
 

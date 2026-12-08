@@ -1,5 +1,5 @@
 import { Router, Request, Response } from 'express';
-import { extractTenantSlug } from '../utils/subdomain.js';
+import { extractTenantSlug, isAdminSlug } from '../utils/subdomain.js';
 import { query } from '../db/index.js';
 import { Tenant, PublicTenantConfig } from '../types/index.js';
 
@@ -19,7 +19,7 @@ tenantRouter.get('/config', async (req: Request, res: Response): Promise<void> =
       return;
     }
 
-    if (slug === 'admin') {
+    if (isAdminSlug(slug)) {
       const adminConfig: PublicTenantConfig = {
         isAdmin: true,
         dashboardTitle: 'Super Admin Portal',

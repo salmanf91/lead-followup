@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { getTenants, triggerTenantSync, updateTenant, deleteTenant } from '../../lib/api';
 import { TenantRecord, AuthUser } from '../../types';
+import { buildTenantPortalUrl } from '../../lib/tenantUrl';
 import CreateTenantModal from './CreateTenantModal';
 import EditTenantModal from './EditTenantModal';
 import TenantUsersModal from './TenantUsersModal';
@@ -78,28 +79,7 @@ export default function SuperAdminDashboard({
     }
   }, []);
 
-  const getPortalUrl = (slug: string) => {
-    const cleanSlug = slug.trim().toLowerCase();
-    if (!hostInfo) return `/?tenant=${encodeURIComponent(cleanSlug)}`;
-    const { protocol, hostname, port, origin } = hostInfo;
-    const portSuffix = port ? `:${port}` : '';
-
-    // Never expose the admin subdomain in shareable client links
-    if (/^admin\./i.test(hostname)) {
-      return `${protocol}//${hostname.replace(/^admin\./i, `${cleanSlug}.`)}${portSuffix}`;
-    }
-
-    const parts = hostname.split('.');
-    const isIp = /^(\d{1,3}\.){3}\d{1,3}$/.test(hostname);
-    if (!isIp && ((parts.length === 2 && parts[1] === 'localhost') || parts.length >= 3)) {
-      if (parts[0].toLowerCase() === 'www') {
-        return `${protocol}//${cleanSlug}.${parts.slice(1).join('.')}${portSuffix}`;
-      }
-      return `${protocol}//${cleanSlug}.${hostname}${portSuffix}`;
-    }
-
-    return `${origin}/?tenant=${encodeURIComponent(cleanSlug)}`;
-  };
+  const getPortalUrl = (slug: string) => buildTenantPortalUrl(slug, hostInfo);
 
   const handleCopyPortalUrl = async (tenant: TenantRecord) => {
     const url = getPortalUrl(tenant.slug);

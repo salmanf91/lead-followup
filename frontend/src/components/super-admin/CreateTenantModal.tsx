@@ -14,6 +14,7 @@ import {
   Info,
 } from 'lucide-react';
 import { createTenant } from '../../lib/api';
+import { getPortalBaseDomain } from '../../lib/tenantUrl';
 import { TenantRecord, TenantDataMode, ExcelConfig } from '../../types';
 import GoogleSheetNoticeBoard from '../common/GoogleSheetNoticeBoard';
 import MicrosoftExcelFields from '../common/MicrosoftExcelFields';
@@ -198,9 +199,8 @@ export default function CreateTenantModal({ isOpen, onClose, onCreated }: Props)
                   Portal URL:{' '}
                   <span className="text-indigo-600 font-semibold">
                     {slug || 'slug'}.
-                    {typeof window !== 'undefined' && /^admin\./i.test(window.location.hostname)
-                      ? window.location.hostname.replace(/^admin\./i, '')
-                      : 'yourplatform.com'}
+                    {(typeof window !== 'undefined' && getPortalBaseDomain(window.location.hostname)) ||
+                      'chillipages.com'}
                   </span>
                 </p>
               </div>
@@ -456,7 +456,7 @@ export default function CreateTenantModal({ isOpen, onClose, onCreated }: Props)
                     className="w-full px-3 py-2 text-xs sm:text-sm bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 focus:outline-none"
                   />
                   <p className="text-[11px] text-slate-500 mt-1">
-                    The admin can use this password to log in directly at <code className="font-mono text-indigo-600">{slug || 'slug'}.yourplatform.com</code>.
+                    The admin can use this password to log in directly at <code className="font-mono text-indigo-600">{slug || 'slug'}.{(typeof window !== 'undefined' && getPortalBaseDomain(window.location.hostname)) || 'chillipages.com'}</code>.
                   </p>
                 </div>
               </div>

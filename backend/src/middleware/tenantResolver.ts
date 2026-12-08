@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
-import { extractTenantSlug } from '../utils/subdomain.js';
+import { extractTenantSlug, isAdminSlug } from '../utils/subdomain.js';
 import { query } from '../db/index.js';
 import { Tenant } from '../types/index.js';
 
@@ -16,7 +16,7 @@ export async function tenantResolver(
       return next();
     }
 
-    if (slug === 'admin') {
+    if (isAdminSlug(slug)) {
       // Super Admin portal context
       return next();
     }

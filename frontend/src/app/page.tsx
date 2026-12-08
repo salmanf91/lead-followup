@@ -11,6 +11,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { getTenantConfig, getMe, login, logout } from '../lib/api';
+import { isAdminSlug, resolveSlugFromHost } from '../lib/tenantUrl';
 import { PublicTenantConfig, AuthUser } from '../types';
 import SuperAdminDashboard from '../components/super-admin/SuperAdminDashboard';
 import SchoolDashboard from '../components/school-dashboard/SchoolDashboard';
@@ -29,7 +30,8 @@ export default function Home() {
   const [submitting, setSubmitting] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
 
-  // Subdomain slug (defaults to 'admin' for initial Super Admin setup)
+  // Subdomain slug (defaults to 'admin' unless host specifies e.g. digitalgrowth.chillipages.com)
+  const [defaultAdminSlug, setDefaultAdminSlug] = useState<string>('admin');
   const [activeSlug, setActiveSlug] = useState<string>('admin');
   const [customSlugInput, setCustomSlugInput] = useState<string>('');
 
@@ -65,6 +67,10 @@ export default function Home() {
   useEffect(() => {
     // Support direct ?tenant=<slug> query parameter (e.g. opening View in a new tab)
     if (typeof window !== 'undefined') {
+      const hostSlug = resolveSlugFromHost(window.location.hostname);
+      const resolvedDefaultAdmin = hostSlug && isAdminSlug(hostSlug) ? hostSlug : 'admin';
+      setDefaultAdminSlug(resolvedDefaultAdmin);
+
       const urlParams = new URLSearchParams(window.location.search);
       const tenantParam = urlParams.get('tenant');
       if (tenantParam && tenantParam.trim()) {
@@ -74,18 +80,9 @@ export default function Home() {
         return;
       }
 
-      const host = window.location.host;
-      const hostname = host.split(':')[0].toLowerCase();
-      const parts = hostname.split('.');
-      if (parts.length === 2 && parts[1] === 'localhost') {
-        setActiveSlug(parts[0]);
-        loadConfigAndUser(parts[0]);
-        return;
-      }
-      if (parts.length >= 3) {
-        const slug = parts[0] === 'www' ? parts[1] : parts[0];
-        setActiveSlug(slug);
-        loadConfigAndUser(slug);
+      if (hostSlug) {
+        setActiveSlug(hostSlug);
+        loadConfigAndUser(hostSlug);
         return;
       }
     }
@@ -97,7 +94,7 @@ export default function Home() {
     if (!slug) return;
     if (typeof window !== 'undefined' && window.location.search) {
       const url = new URL(window.location.href);
-      if (slug === 'admin') {
+      if (isAdminSlug(slug)) {
         url.searchParams.delete('tenant');
       } else {
         url.searchParams.set('tenant', slug);
@@ -145,7 +142,7 @@ export default function Home() {
   }
 
   // If user is a verified SUPER_ADMIN and on the admin context, render the Super Admin Console!
-  if (currentUser?.role === 'SUPER_ADMIN' && activeSlug === 'admin') {
+  if (currentUser?.role === 'SUPER_ADMIN' && isAdminSlug(activeSlug)) {
     return (
       <SuperAdminDashboard
         currentUser={currentUser}
@@ -165,7 +162,7 @@ export default function Home() {
         tenantConfig={tenantConfig}
         activeSlug={activeSlug}
         onLogout={handleLogout}
-        onBackToAdmin={currentUser.role === 'SUPER_ADMIN' ? () => handleSlugSwitch('admin') : undefined}
+        onBackToAdmin={currentUser.role === 'SUPER_ADMIN' ? () => handleSlugSwitch(defaultAdminSlug) : undefined}
       />
     );
   }
@@ -188,9 +185,9 @@ export default function Home() {
           <span className="hidden sm:inline-block w-px h-4 bg-slate-200" />
           <div className="flex items-center gap-2">
             <button
-              onClick={() => handleSlugSwitch('admin')}
+              onClick={() => handleSlugSwitch(defaultAdminSlug)}
               className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
-                activeSlug === 'admin'
+                isAdminSlug(activeSlug)
                   ? 'bg-[#10457C] text-white shadow-xs'
                   : 'bg-slate-100/90 hover:bg-slate-200/80 text-slate-700 border border-slate-200/70'
               }`}
@@ -237,15 +234,15 @@ export default function Home() {
               <AlertCircle className="w-7 h-7" />
             </div>
             <h2 className="text-lg font-extrabold text-slate-900 mb-2 tracking-tight">
-              {activeSlug === 'admin' ? 'Portal Connection Error' : 'Client Portal Not Found'}
+              {isAdminSlug(activeSlug) ? 'Portal Connection Error' : 'Client Portal Not Found'}
             </h2>
             <p className="text-xs text-slate-500 mb-6 leading-relaxed">
-              {activeSlug === 'admin'
+              {isAdminSlug(activeSlug)
                 ? `Unable to connect to the backend API: ${error}. Please verify the backend service is running.`
                 : `No active workspace was found for "${activeSlug}". Client workspaces are provisioned dynamically via the Super Admin Console.`}
             </p>
             <button
-              onClick={() => handleSlugSwitch('admin')}
+              onClick={() => handleSlugSwitch(defaultAdminSlug)}
               className="w-full py-2.5 px-4 bg-[#10457C] hover:bg-[#0A2B4E] text-white text-xs font-bold rounded-xl shadow-sm transition active:scale-[0.99]"
             >
               Return to Super Admin Console
@@ -279,7 +276,7 @@ export default function Home() {
               )}
 
               <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-100/90 border border-slate-200/70 text-[10px] font-bold uppercase tracking-wider text-slate-600 mb-2">
-                {activeSlug === 'admin' ? (
+                {isAdminSlug(activeSlug) ? (
                   <>
                     <Shield className="w-3 h-3 text-[#DA2C38]" />
                     <span>Platform Control Plane</span>
@@ -325,7 +322,7 @@ export default function Home() {
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder={
-                        activeSlug === 'admin'
+                        isAdminSlug(activeSlug)
                           ? 'admin@platform.com'
                           : 'team@company.com'
                       }
