@@ -22,7 +22,7 @@ tenantRouter.get('/config', async (req: Request, res: Response): Promise<void> =
     if (isAdminSlug(slug)) {
       const adminConfig: PublicTenantConfig = {
         isAdmin: true,
-        dashboardTitle: 'Super Admin Portal',
+        dashboardTitle: 'Workspace Sign In',
       };
       res.json(adminConfig);
       return;
