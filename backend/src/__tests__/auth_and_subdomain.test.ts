@@ -126,6 +126,36 @@ describe('Milestone 1 — Subdomain Resolver, Auth & RBAC', () => {
       expect(res.status).toBe(200);
       expect(res.body.slug).toBe('yis');
     });
+
+    it('resolves digitalgrowth.chillipages.com as Super Admin and <slug>.chillipages.com as tenant', async () => {
+      const adminRes = await request(app)
+        .get('/api/tenant/config')
+        .set('Host', 'digitalgrowth.chillipages.com');
+
+      expect(adminRes.status).toBe(200);
+      expect(adminRes.body.isAdmin).toBe(true);
+      expect(adminRes.body.dashboardTitle).toBe('Super Admin Portal');
+
+      vi.mocked(db.query).mockResolvedValueOnce({
+        rows: [
+          {
+            id: '22222222-2222-2222-2222-222222222222',
+            slug: 'nis',
+            dashboard_title: 'NIS Admissions',
+            primary_color: '#10457C',
+            timezone: 'Asia/Kolkata',
+            status: 'ACTIVE',
+          },
+        ],
+      } as any);
+
+      const tenantRes = await request(app)
+        .get('/api/tenant/config')
+        .set('Host', 'nis.chillipages.com');
+
+      expect(tenantRes.status).toBe(200);
+      expect(tenantRes.body.slug).toBe('nis');
+    });
   });
 
   describe('Authentication (POST /api/auth/login)', () => {
