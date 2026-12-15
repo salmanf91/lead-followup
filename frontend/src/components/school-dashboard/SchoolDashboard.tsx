@@ -1294,6 +1294,7 @@ export default function SchoolDashboard({
             }));
 
           const todayTotal = campaignBars.reduce((sum, c) => sum + c.todayLeads, 0);
+          const rangeTotal = series.reduce((sum, d) => sum + d.count, 0);
           const maxDateCount = Math.max(...series.map((d) => d.count), 1);
           const maxCampaignCount = Math.max(...campaignBars.map((c) => c.todayLeads), 1);
           const unclearCount = data?.dailyIntakeUnclearCount ?? 0;
@@ -1336,6 +1337,8 @@ export default function SchoolDashboard({
                     <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-[#2563EB] border border-blue-200/70 tabular-nums">
                       {isCampaignMode
                         ? `${todayTotal.toLocaleString()} ${todayTotal === 1 ? 'lead' : 'leads'} today`
+                        : rangeTotal !== (kpis?.totalLeads || 0)
+                        ? `${rangeTotal.toLocaleString()} in range · ${(kpis?.totalLeads || 0).toLocaleString()} total`
                         : `${(kpis?.totalLeads || 0).toLocaleString()} total leads`}
                     </span>
                   </div>

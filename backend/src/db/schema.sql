@@ -83,7 +83,7 @@ CREATE TABLE IF NOT EXISTS leads (
     parent_name VARCHAR(255) NOT NULL,
     phone_raw VARCHAR(50),
     phone_normalized VARCHAR(30),
-    grade VARCHAR(100),
+    grade TEXT,
     custom_fields JSONB DEFAULT '{}'::jsonb,
     feedback_status feedback_status DEFAULT 'NOT_CONTACTED',
     pending_substatus pending_substatus,
@@ -104,7 +104,7 @@ CREATE TABLE IF NOT EXISTS follow_up_notes (
     user_id UUID REFERENCES users(id) ON DELETE SET NULL,
     stage INT NOT NULL DEFAULT 1,
     note_text TEXT NOT NULL,
-    counselor_tag VARCHAR(100),
+    counselor_tag TEXT,
     source note_source NOT NULL DEFAULT 'WEB_APP',
     noted_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

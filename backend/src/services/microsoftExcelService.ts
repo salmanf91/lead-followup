@@ -115,6 +115,14 @@ export function parseA1SheetRange(rangeStr: string): { tabName: string; address:
   return { tabName: rawTab, address };
 }
 
+function excelSerialToIsoDate(serial: number): string | null {
+  if (!Number.isFinite(serial) || serial < 25000 || serial > 70000) {
+    return null;
+  }
+  const d = new Date(Date.UTC(1899, 11, 30) + Math.floor(serial) * 86400_000);
+  return isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
+}
+
 export function normalizeGraphMatrix(textGrid?: any[][], valuesGrid?: any[][]): string[][] {
   const source = Array.isArray(textGrid) && textGrid.length > 0 ? textGrid : valuesGrid || [];
   if (!Array.isArray(source) || source.length === 0) return [];
@@ -123,8 +131,19 @@ export function normalizeGraphMatrix(textGrid?: any[][], valuesGrid?: any[][]): 
     if (!Array.isArray(row)) return [];
     return row.map((cell, cIdx) => {
       const txtVal = cell !== undefined && cell !== null ? String(cell) : '';
-      if (txtVal !== '') return txtVal;
       const rawVal = valuesGrid?.[rIdx]?.[cIdx];
+
+      // Excel display text uses "###" when column width is narrow, or locale slash dates like "12/1/2026".
+      // Prefer the unambiguous numeric Excel serial date from valuesGrid whenever present.
+      if (
+        typeof rawVal === 'number' &&
+        (/^#+$/.test(txtVal.trim()) || /^\d{1,2}\/\d{1,2}\/\d{2,4}(\s|$)/.test(txtVal.trim()))
+      ) {
+        const isoDate = excelSerialToIsoDate(rawVal);
+        if (isoDate) return isoDate;
+      }
+
+      if (txtVal !== '') return txtVal;
       return rawVal !== undefined && rawVal !== null ? String(rawVal) : '';
     });
   });
@@ -258,23 +277,38 @@ export class MicrosoftExcelService implements ISheetReader {
       (/^https?:\/\//i.test(sheetTarget || '') ? sheetTarget.trim() : '');
 
     if (shareUrl) {
-      const encoded = encodeMicrosoftShareUrl(shareUrl);
-      const url = `https://graph.microsoft.com/v1.0/shares/${encoded}/driveItem?$select=id,parentReference,name`;
-      const res = await fetch(url, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const data: any = await res.json().catch(() => ({}));
-      if (!res.ok || !data.id || !data.parentReference?.driveId) {
-        throw new Error(
-          data.error?.message ||
-            `Failed to resolve OneDrive/SharePoint workbook link (${res.status}). Verify permissions (Files.ReadWrite.All / Sites.ReadWrite.All).`
-        );
+      const candidates = [shareUrl];
+      const baseUrl = shareUrl.split('?')[0];
+      if (baseUrl && baseUrl !== shareUrl) {
+        candidates.push(baseUrl);
       }
-      this.resolvedHandle = {
-        driveId: data.parentReference.driveId,
-        itemId: data.id,
-      };
-      return this.resolvedHandle;
+
+      let lastErrMessage = '';
+      let lastStatus = 0;
+
+      for (const candidateUrl of candidates) {
+        const encoded = encodeMicrosoftShareUrl(candidateUrl);
+        const url = `https://graph.microsoft.com/v1.0/shares/${encoded}/driveItem?$select=id,parentReference,name`;
+        const res = await fetch(url, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const data: any = await res.json().catch(() => ({}));
+        if (res.ok && data.id && data.parentReference?.driveId) {
+          this.resolvedHandle = {
+            driveId: data.parentReference.driveId,
+            itemId: data.id,
+          };
+          return this.resolvedHandle;
+        }
+        lastStatus = res.status;
+        lastErrMessage = data.error?.message || '';
+      }
+
+      throw new Error(
+        lastErrMessage
+          ? `${lastErrMessage} — Paste a fresh SharePoint/OneDrive Copy Link or set Owner Email + File Path in Alternative settings.`
+          : `Failed to resolve OneDrive/SharePoint workbook link (${lastStatus}). Verify permissions or paste a fresh Share Link.`
+      );
     }
 
     if (cfg.userEmail && cfg.filePath) {

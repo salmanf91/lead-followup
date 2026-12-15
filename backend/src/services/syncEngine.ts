@@ -532,6 +532,11 @@ export async function syncTenant(
         );
 
         let leadId: string;
+        const safeName = (rawName || 'Lead').slice(0, 255);
+        const safePhoneRaw = rawPhone ? rawPhone.slice(0, 50) : null;
+        const safePhoneNorm = phoneNormalized ? phoneNormalized.slice(0, 30) : null;
+        const safeGrade = rawGrade || null;
+        const safeClosedReason = closedReason ? closedReason.slice(0, 64) : null;
         const customFieldsJson = JSON.stringify(customFields);
 
         if (existingRes.rows.length > 0) {
@@ -546,10 +551,10 @@ export async function syncTenant(
                    custom_fields = $8, last_updated_at = NOW()
                WHERE id = $9`,
               [
-                rawName || 'Lead',
-                rawPhone || null,
-                phoneNormalized,
-                rawGrade || null,
+                safeName,
+                safePhoneRaw,
+                safePhoneNorm,
+                safeGrade,
                 leadDate,
                 isDuplicate,
                 sheetRowNumber,
@@ -566,10 +571,10 @@ export async function syncTenant(
                    sheet_row_number = $10, custom_fields = $11, positive_substatus = $13, closed_reason = $14, last_updated_at = NOW()
                WHERE id = $12`,
               [
-                rawName || 'Lead',
-                rawPhone || null,
-                phoneNormalized,
-                rawGrade || null,
+                safeName,
+                safePhoneRaw,
+                safePhoneNorm,
+                safeGrade,
                 feedbackStatus,
                 pendingSubstatus,
                 leadDate,
@@ -579,7 +584,7 @@ export async function syncTenant(
                 customFieldsJson,
                 leadId,
                 positiveSubstatus,
-                closedReason,
+                safeClosedReason,
               ]
             );
           }
@@ -598,10 +603,10 @@ export async function syncTenant(
               campaignId,
               rowFingerprint,
               sheetRowNumber,
-              rawName || 'Lead',
-              rawPhone || null,
-              phoneNormalized,
-              rawGrade || null,
+              safeName,
+              safePhoneRaw,
+              safePhoneNorm,
+              safeGrade,
               feedbackStatus,
               pendingSubstatus,
               isDuplicate,
@@ -609,7 +614,7 @@ export async function syncTenant(
               firstContactAt,
               customFieldsJson,
               positiveSubstatus,
-              closedReason,
+              safeClosedReason,
             ]
           );
           leadId = insertRes.rows[0].id;
