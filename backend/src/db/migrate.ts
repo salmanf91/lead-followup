@@ -19,6 +19,8 @@ export async function ensureRuntimeSchema() {
     await client.query(`ALTER TABLE leads ADD COLUMN IF NOT EXISTS custom_fields JSONB DEFAULT '{}'::jsonb`);
     await client.query(`ALTER TABLE leads ADD COLUMN IF NOT EXISTS positive_substatus positive_substatus`);
     await client.query(`ALTER TABLE leads ADD COLUMN IF NOT EXISTS closed_reason VARCHAR(64)`);
+    await client.query(`ALTER TABLE leads ALTER COLUMN grade TYPE TEXT`).catch(() => {});
+    await client.query(`ALTER TABLE follow_up_notes ALTER COLUMN counselor_tag TYPE TEXT`).catch(() => {});
     await client.query(`UPDATE leads SET positive_substatus = 'INTERESTED' WHERE feedback_status = 'POSITIVE' AND positive_substatus IS NULL`).catch(() => {});
 
     // Backfill closed_reason from actual notes/remarks for closed leads with missing or legacy enum values
