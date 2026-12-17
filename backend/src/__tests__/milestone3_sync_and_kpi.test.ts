@@ -110,6 +110,11 @@ describe('Milestone 3 — Hybrid Sync Engine & KPI Aggregation', () => {
 
       expect(notes[1].counselorTag).toBe('john');
       expect(notes[1].noteText).toContain('interested in admission');
+
+      // Dash / NA placeholders in follow-up columns must not create fake notes
+      expect(parseFollowUpCell('-', 3)).toEqual([]);
+      expect(parseFollowUpCell('--', 3)).toEqual([]);
+      expect(parseFollowUpCell('N/A', 2)).toEqual([]);
     });
 
     it('classifies feedback status based on keyword rules', () => {
