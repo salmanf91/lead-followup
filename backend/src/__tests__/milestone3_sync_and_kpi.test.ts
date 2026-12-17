@@ -730,6 +730,74 @@ describe('Milestone 3 — Hybrid Sync Engine & KPI Aggregation', () => {
       expect(overview.campaigns[0].todayLeads).toBe(4);
       expect(overview.priorityLeads.length).toBe(1);
     });
+
+    it('categorises F2 and F3 funnel stages for interested leads only and breaks down positive count by stage', async () => {
+      vi.mocked(db.query)
+        .mockResolvedValueOnce({
+          rows: [{ id: testTenantId, name: 'YIS - KSA', timezone: 'Asia/Riyadh', data_mode: 'MICROSOFT_EXCEL' }],
+        } as any)
+        .mockResolvedValueOnce({
+          rows: [
+            {
+              total_leads: 100,
+              unique_people: 96,
+              followed_count: 85,
+              remaining_not_contacted: 15,
+              positive_count: 40,
+              pending_count: 30,
+              negative_count: 15,
+              not_contacted_count: 15,
+              invalid_duplicate_count: 0,
+            },
+          ],
+        } as any)
+        .mockResolvedValueOnce({
+          rows: [
+            {
+              stage1_completed: 85,
+              stage1_positive: 40,
+              stage2_completed: 28,
+              stage2_positive: 28,
+              stage3_completed: 10,
+              stage3_positive: 10,
+              positive_f1_only: 12,
+              positive_f2_only: 18,
+              positive_f3: 10,
+            },
+          ],
+        } as any)
+        .mockResolvedValueOnce({ rows: [] } as any)
+        .mockResolvedValueOnce({ rows: [] } as any)
+        .mockResolvedValueOnce({ rows: [] } as any)
+        .mockResolvedValueOnce({ rows: [] } as any);
+
+      const overview = await getDashboardOverview(testTenantId, undefined, true);
+
+      expect(overview.funnel.stage1).toEqual({
+        completed: 85,
+        openWaiting: 15,
+        eligible: 100,
+        positiveCount: 40,
+      });
+      expect(overview.funnel.stage2).toEqual({
+        completed: 28,
+        openWaiting: 12,
+        eligible: 40,
+        positiveCount: 28,
+      });
+      expect(overview.funnel.stage3).toEqual({
+        completed: 10,
+        openWaiting: 18,
+        eligible: 28,
+        positiveCount: 10,
+      });
+      expect(overview.funnel.positiveByStage).toEqual({
+        f1Only: 12,
+        f2: 18,
+        f3: 10,
+        totalPositive: 40,
+      });
+    });
   });
 
   describe('6. REST Endpoints (GET /api/dashboard/overview & /campaigns)', () => {

@@ -977,118 +977,196 @@ export default function SchoolDashboard({
         {/* 6. Follow-up Progress Grid (Matching Screenshot 4) & Pending Breakdown */}
         <div id="section-followups" className="space-y-6 scroll-mt-36">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Follow-up Progress Bars (Screenshot 4) */}
+          {/* Follow-up Progress Bars */}
           <div className="lg:col-span-7 bg-white rounded-2xl p-6 border border-slate-200/80 shadow-xs space-y-4">
-            <div>
-              <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <span>Follow-up progress</span>
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                How many leads have an entry in each follow-up column. Click a stage to list the open leads still waiting for it.
-              </p>
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <span>Follow-up progress</span>
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  F1 covers all leads; only interested leads advance to F2 and F3.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleSelectKpiFilter('POSITIVE')}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-bold transition cursor-pointer tabular-nums"
+              >
+                <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                <span>{funnel?.positiveByStage?.totalPositive ?? kpis?.positiveCount ?? 0} positive total</span>
+              </button>
             </div>
 
-            <div className="space-y-3.5 pt-2">
-              {/* Row 1: Leads received */}
-              <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4 p-2 rounded-xl hover:bg-slate-50/70 transition">
-                <div className="w-28 shrink-0">
-                  <p className="text-xs font-bold text-slate-900">Leads received</p>
-                  <p className="text-[11px] text-slate-400">all rows</p>
-                </div>
-                <div className="flex-1 bg-slate-100 rounded-full h-7 p-0.5 flex items-center">
-                  <div
-                    style={{ width: '100%' }}
-                    className="h-full bg-[#10457C] text-white rounded-full flex items-center justify-end pe-3 text-xs font-bold shadow-xs transition-all"
-                  >
-                    {kpis?.totalLeads || 0}
-                  </div>
-                </div>
-                <div className="w-48 shrink-0 text-start sm:text-end text-xs text-slate-600">
-                  <strong className="text-slate-900 font-bold">100%</strong> of leads
-                </div>
-              </div>
+            {(() => {
+              const s1Done = funnel?.stage1.completed || 0;
+              const s1Wait = funnel?.stage1.openWaiting || 0;
+              const s1Pos = funnel?.stage1.positiveCount ?? kpis?.positiveCount ?? 0;
 
-              {/* Row 2: Followup - 1 */}
-              <div
-                onClick={() => scrollToSection('section-leadlist', 'leadlist')}
-                className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4 p-2 rounded-xl hover:bg-slate-50/70 cursor-pointer transition group"
-              >
-                <div className="w-28 shrink-0">
-                  <p className="text-xs font-bold text-slate-900 group-hover:text-indigo-600 transition">Followup - 1</p>
-                  <p className="text-[11px] text-slate-400">first contact</p>
-                </div>
-                <div className="flex-1 bg-slate-100 rounded-full h-7 p-0.5 flex items-center">
-                  <div
-                    style={{
-                      width: `${kpis?.totalLeads ? Math.max(10, Math.round(((funnel?.stage1.completed || 0) / kpis.totalLeads) * 100)) : 0}%`,
-                    }}
-                    className="h-full bg-[#10457C] text-white rounded-full flex items-center justify-end pe-3 text-xs font-bold shadow-xs transition-all group-hover:bg-[#0A2B4E]"
-                  >
-                    {funnel?.stage1.completed || 0}
-                  </div>
-                </div>
-                <div className="w-48 shrink-0 text-start sm:text-end text-xs text-slate-600">
-                  <strong className="text-slate-900 font-bold">
-                    {kpis?.totalLeads ? Math.round(((funnel?.stage1.completed || 0) / kpis.totalLeads) * 100) : 0}%
-                  </strong>{' '}
-                  of leads {funnel?.stage1.openWaiting ? `· ${funnel.stage1.openWaiting} open waiting` : ''}
-                </div>
-              </div>
+              const s2Eligible = funnel?.stage2.eligible ?? s1Pos;
+              const s2Done = funnel?.stage2.completed || 0;
+              const s2Wait = funnel?.stage2.openWaiting || 0;
+              const s2Pos = funnel?.stage2.positiveCount ?? s2Done;
+              const s2Pct = s2Eligible > 0 ? Math.round((s2Done / s2Eligible) * 100) : 0;
 
-              {/* Row 3: Followup - 2 */}
-              <div
-                onClick={() => scrollToSection('section-leadlist', 'leadlist')}
-                className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4 p-2 rounded-xl hover:bg-slate-50/70 cursor-pointer transition group"
-              >
-                <div className="w-28 shrink-0">
-                  <p className="text-xs font-bold text-slate-900 group-hover:text-indigo-600 transition">Followup - 2</p>
-                  <p className="text-[11px] text-slate-400">second contact</p>
-                </div>
-                <div className="flex-1 bg-slate-100 rounded-full h-7 p-0.5 flex items-center">
-                  <div
-                    style={{
-                      width: `${kpis?.totalLeads ? Math.max(10, Math.round(((funnel?.stage2.completed || 0) / kpis.totalLeads) * 100)) : 0}%`,
-                    }}
-                    className="h-full bg-[#10457C] text-white rounded-full flex items-center justify-end pe-3 text-xs font-bold shadow-xs transition-all group-hover:bg-[#0A2B4E]"
-                  >
-                    {funnel?.stage2.completed || 0}
-                  </div>
-                </div>
-                <div className="w-48 shrink-0 text-start sm:text-end text-xs text-slate-600">
-                  <strong className="text-slate-900 font-bold">
-                    {kpis?.totalLeads ? Math.round(((funnel?.stage2.completed || 0) / kpis.totalLeads) * 100) : 0}%
-                  </strong>{' '}
-                  of leads {funnel?.stage2.openWaiting ? `· ${funnel.stage2.openWaiting} open waiting` : ''}
-                </div>
-              </div>
+              const s3Eligible = funnel?.stage3.eligible ?? s2Pos;
+              const s3Done = funnel?.stage3.completed || 0;
+              const s3Wait = funnel?.stage3.openWaiting || 0;
+              const s3Pos = funnel?.stage3.positiveCount ?? s3Done;
+              const s3Pct = s3Eligible > 0 ? Math.round((s3Done / s3Eligible) * 100) : 0;
 
-              {/* Row 4: Followup - 3 */}
-              <div
-                onClick={() => scrollToSection('section-leadlist', 'leadlist')}
-                className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4 p-2 rounded-xl hover:bg-slate-50/70 cursor-pointer transition group"
-              >
-                <div className="w-28 shrink-0">
-                  <p className="text-xs font-bold text-slate-900 group-hover:text-indigo-600 transition">Followup - 3</p>
-                  <p className="text-[11px] text-slate-400">third contact</p>
-                </div>
-                <div className="flex-1 bg-slate-100 rounded-full h-7 p-0.5 flex items-center">
-                  <div
-                    style={{
-                      width: `${kpis?.totalLeads ? Math.max(10, Math.round(((funnel?.stage3.completed || 0) / kpis.totalLeads) * 100)) : 0}%`,
-                    }}
-                    className="h-full bg-[#10457C] text-white rounded-full flex items-center justify-end pe-3 text-xs font-bold shadow-xs transition-all group-hover:bg-[#0A2B4E]"
-                  >
-                    {funnel?.stage3.completed || 0}
+              const f1OnlyPos = funnel?.positiveByStage?.f1Only ?? s2Wait;
+              const f2OnlyPos = funnel?.positiveByStage?.f2 ?? s3Wait;
+              const f3Pos = funnel?.positiveByStage?.f3 ?? s3Done;
+              const totalPos = funnel?.positiveByStage?.totalPositive ?? f1OnlyPos + f2OnlyPos + f3Pos;
+
+              return (
+                <>
+                  <div className="space-y-3.5 pt-2">
+                    {/* Row 1: Leads received */}
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4 p-2 rounded-xl hover:bg-slate-50/70 transition">
+                      <div className="w-32 shrink-0">
+                        <p className="text-xs font-bold text-slate-900">Leads received</p>
+                        <p className="text-[11px] text-slate-400">all rows</p>
+                      </div>
+                      <div className="flex-1 bg-slate-100 rounded-full h-7 p-0.5 flex items-center">
+                        <div
+                          style={{ width: '100%' }}
+                          className="h-full bg-[#10457C] text-white rounded-full flex items-center justify-end pe-3 text-xs font-bold shadow-xs transition-all"
+                        >
+                          {kpis?.totalLeads || 0}
+                        </div>
+                      </div>
+                      <div className="w-56 shrink-0 text-start sm:text-end text-xs text-slate-600">
+                        <strong className="text-slate-900 font-bold">100%</strong> of leads
+                      </div>
+                    </div>
+
+                    {/* Row 2: Followup - 1 (All leads) */}
+                    <div
+                      onClick={() => handleSelectKpiFilter('FOLLOWED')}
+                      className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4 p-2 rounded-xl hover:bg-slate-50/70 cursor-pointer transition group"
+                    >
+                      <div className="w-32 shrink-0">
+                        <p className="text-xs font-bold text-slate-900 group-hover:text-indigo-600 transition">Followup - 1</p>
+                        <p className="text-[11px] text-slate-400">all leads · 1st contact</p>
+                      </div>
+                      <div className="flex-1 bg-slate-100 rounded-full h-7 p-0.5 flex items-center">
+                        <div
+                          style={{
+                            width: `${kpis?.totalLeads ? Math.max(s1Done > 0 ? 10 : 0, Math.round((s1Done / kpis.totalLeads) * 100)) : 0}%`,
+                          }}
+                          className="h-full bg-[#10457C] text-white rounded-full flex items-center justify-end pe-3 text-xs font-bold shadow-xs transition-all group-hover:bg-[#0A2B4E]"
+                        >
+                          {s1Done}
+                        </div>
+                      </div>
+                      <div className="w-56 shrink-0 text-start sm:text-end text-xs text-slate-600 tabular-nums">
+                        <strong className="text-slate-900 font-bold">
+                          {kpis?.totalLeads ? Math.round((s1Done / kpis.totalLeads) * 100) : 0}%
+                        </strong>{' '}
+                        of leads · <span className="text-emerald-700 font-semibold">{s1Pos} positive → F2</span>
+                        {s1Wait > 0 ? ` · ${s1Wait} waiting` : ''}
+                      </div>
+                    </div>
+
+                    {/* Row 3: Followup - 2 (Interested from F1) */}
+                    <div
+                      onClick={() => handleSelectKpiFilter('POSITIVE')}
+                      className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4 p-2 rounded-xl hover:bg-emerald-50/40 cursor-pointer transition group"
+                    >
+                      <div className="w-32 shrink-0">
+                        <p className="text-xs font-bold text-slate-900 group-hover:text-emerald-700 transition">Followup - 2</p>
+                        <p className="text-[11px] text-emerald-700">interested from F1</p>
+                      </div>
+                      <div className="flex-1 bg-slate-100 rounded-full h-7 p-0.5 flex items-center">
+                        <div
+                          style={{
+                            width: `${s2Eligible > 0 ? Math.max(s2Done > 0 ? 12 : 0, s2Pct) : 0}%`,
+                          }}
+                          className="h-full bg-emerald-600 text-white rounded-full flex items-center justify-end pe-3 text-xs font-bold shadow-xs transition-all group-hover:bg-emerald-700"
+                        >
+                          {s2Done}
+                        </div>
+                      </div>
+                      <div className="w-56 shrink-0 text-start sm:text-end text-xs text-slate-600 tabular-nums">
+                        <strong className="text-slate-900 font-bold">
+                          {s2Done}/{s2Eligible}
+                        </strong>{' '}
+                        ({s2Pct}%) · <span className="text-emerald-700 font-semibold">{s2Pos} positive → F3</span>
+                        {s2Wait > 0 ? ` · ${s2Wait} awaiting F2` : ''}
+                      </div>
+                    </div>
+
+                    {/* Row 4: Followup - 3 (Interested from F2) */}
+                    <div
+                      onClick={() => handleSelectKpiFilter('POSITIVE')}
+                      className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4 p-2 rounded-xl hover:bg-teal-50/40 cursor-pointer transition group"
+                    >
+                      <div className="w-32 shrink-0">
+                        <p className="text-xs font-bold text-slate-900 group-hover:text-teal-700 transition">Followup - 3</p>
+                        <p className="text-[11px] text-teal-700">interested from F2</p>
+                      </div>
+                      <div className="flex-1 bg-slate-100 rounded-full h-7 p-0.5 flex items-center">
+                        <div
+                          style={{
+                            width: `${s3Eligible > 0 ? Math.max(s3Done > 0 ? 12 : 0, s3Pct) : 0}%`,
+                          }}
+                          className="h-full bg-teal-600 text-white rounded-full flex items-center justify-end pe-3 text-xs font-bold shadow-xs transition-all group-hover:bg-teal-700"
+                        >
+                          {s3Done}
+                        </div>
+                      </div>
+                      <div className="w-56 shrink-0 text-start sm:text-end text-xs text-slate-600 tabular-nums">
+                        <strong className="text-slate-900 font-bold">
+                          {s3Done}/{s3Eligible}
+                        </strong>{' '}
+                        ({s3Pct}%) · <span className="text-teal-700 font-semibold">{s3Pos} positive</span>
+                        {s3Wait > 0 ? ` · ${s3Wait} awaiting F3` : ''}
+                      </div>
+                    </div>
                   </div>
-                </div>
-                <div className="w-48 shrink-0 text-start sm:text-end text-xs text-slate-600">
-                  <strong className="text-slate-900 font-bold">
-                    {kpis?.totalLeads ? Math.round(((funnel?.stage3.completed || 0) / kpis.totalLeads) * 100) : 0}%
-                  </strong>{' '}
-                  of leads {funnel?.stage3.openWaiting ? `· ${funnel.stage3.openWaiting} open waiting` : ''}
-                </div>
-              </div>
-            </div>
+
+                  {/* Positive Count Breakdown by Follow-up Stage */}
+                  <div className="pt-3 border-t border-slate-100">
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                        Positive Count by Follow-up Stage
+                      </span>
+                      <span className="text-xs font-extrabold text-emerald-700 tabular-nums">
+                        {totalPos} Positive
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleSelectKpiFilter('POSITIVE')}
+                        className="text-start p-2.5 rounded-xl bg-emerald-50/60 hover:bg-emerald-100/70 border border-emerald-200/70 transition cursor-pointer"
+                      >
+                        <p className="text-[10px] font-semibold text-emerald-800">F1 Only (Awaiting F2)</p>
+                        <p className="text-base font-extrabold text-emerald-900 tabular-nums mt-0.5">{f1OnlyPos}</p>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectKpiFilter('POSITIVE')}
+                        className="text-start p-2.5 rounded-xl bg-emerald-50/80 hover:bg-emerald-100/80 border border-emerald-200 transition cursor-pointer"
+                      >
+                        <p className="text-[10px] font-semibold text-emerald-800">Reached F2 (Awaiting F3)</p>
+                        <p className="text-base font-extrabold text-emerald-900 tabular-nums mt-0.5">{f2OnlyPos}</p>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectKpiFilter('POSITIVE')}
+                        className="text-start p-2.5 rounded-xl bg-teal-50/80 hover:bg-teal-100/80 border border-teal-200 transition cursor-pointer"
+                      >
+                        <p className="text-[10px] font-semibold text-teal-800">Reached F3</p>
+                        <p className="text-base font-extrabold text-teal-900 tabular-nums mt-0.5">{f3Pos}</p>
+                      </button>
+                    </div>
+                  </div>
+                </>
+              );
+            })()}
           </div>
 
           {/* Positive & Pending Breakdowns */}

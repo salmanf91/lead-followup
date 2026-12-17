@@ -42,9 +42,15 @@ export interface DashboardOverview {
     count: number;
   }>;
   funnel: {
-    stage1: { completed: number; openWaiting: number };
-    stage2: { completed: number; openWaiting: number };
-    stage3: { completed: number; openWaiting: number };
+    stage1: { completed: number; openWaiting: number; eligible: number; positiveCount: number };
+    stage2: { completed: number; openWaiting: number; eligible: number; positiveCount: number };
+    stage3: { completed: number; openWaiting: number; eligible: number; positiveCount: number };
+    positiveByStage: {
+      f1Only: number;
+      f2: number;
+      f3: number;
+      totalPositive: number;
+    };
   };
   campaigns: Array<{
     id: string;
@@ -220,26 +226,57 @@ export async function getDashboardOverview(
     };
   });
 
-  // 3. Follow-up Stage Funnel (Stages 1, 2, 3)
+  // 3. Follow-up Stage Funnel (F1 = all leads; F2 = only interested from F1; F3 = only interested from F2)
   const funnelRes = await query(
-    `SELECT
-       COUNT(DISTINCT lead_id) FILTER (WHERE stage >= 1)::int AS stage1_completed,
-       COUNT(DISTINCT lead_id) FILTER (WHERE stage >= 2)::int AS stage2_completed,
-       COUNT(DISTINCT lead_id) FILTER (WHERE stage >= 3)::int AS stage3_completed
-     FROM follow_up_notes fn
-     JOIN leads l ON l.id = fn.lead_id
-     WHERE fn.tenant_id = $1 ${campaignFilter}`,
+    `WITH lead_stages AS (
+       SELECT
+         l.id,
+         l.feedback_status,
+         BOOL_OR(fn.stage >= 1) AS has_f1,
+         BOOL_OR(fn.stage >= 2) AS has_f2,
+         BOOL_OR(fn.stage >= 3) AS has_f3
+       FROM leads l
+       LEFT JOIN follow_up_notes fn ON fn.lead_id = l.id
+       WHERE l.tenant_id = $1 ${campaignFilter}
+       GROUP BY l.id, l.feedback_status
+     )
+     SELECT
+       COUNT(*) FILTER (WHERE COALESCE(has_f1, false) OR feedback_status <> 'NOT_CONTACTED')::int AS stage1_completed,
+       COUNT(*) FILTER (WHERE feedback_status = 'POSITIVE')::int AS stage1_positive,
+       COUNT(*) FILTER (WHERE feedback_status = 'POSITIVE' AND COALESCE(has_f2, false))::int AS stage2_completed,
+       COUNT(*) FILTER (WHERE feedback_status = 'POSITIVE' AND COALESCE(has_f2, false))::int AS stage2_positive,
+       COUNT(*) FILTER (WHERE feedback_status = 'POSITIVE' AND COALESCE(has_f3, false))::int AS stage3_completed,
+       COUNT(*) FILTER (WHERE feedback_status = 'POSITIVE' AND COALESCE(has_f3, false))::int AS stage3_positive,
+       COUNT(*) FILTER (WHERE feedback_status = 'POSITIVE' AND NOT COALESCE(has_f2, false) AND NOT COALESCE(has_f3, false))::int AS positive_f1_only,
+       COUNT(*) FILTER (WHERE feedback_status = 'POSITIVE' AND COALESCE(has_f2, false) AND NOT COALESCE(has_f3, false))::int AS positive_f2_only,
+       COUNT(*) FILTER (WHERE feedback_status = 'POSITIVE' AND COALESCE(has_f3, false))::int AS positive_f3
+     FROM lead_stages`,
     scopeParams
   );
   const funnelRow = funnelRes.rows[0] || {};
   const stage1Completed = Number(funnelRow.stage1_completed || 0);
+  const stage1Positive =
+    funnelRow.stage1_positive !== undefined ? Number(funnelRow.stage1_positive || 0) : positiveCount;
+  const stage2Eligible = stage1Positive;
   const stage2Completed = Number(funnelRow.stage2_completed || 0);
+  const stage2Positive =
+    funnelRow.stage2_positive !== undefined ? Number(funnelRow.stage2_positive || 0) : stage2Completed;
+  const stage3Eligible = stage2Positive;
   const stage3Completed = Number(funnelRow.stage3_completed || 0);
+  const stage3Positive =
+    funnelRow.stage3_positive !== undefined ? Number(funnelRow.stage3_positive || 0) : stage3Completed;
 
   // Open / waiting stages
   const stage1Waiting = remainingNotContacted;
-  const stage2Waiting = Math.max(0, stage1Completed - stage2Completed);
-  const stage3Waiting = Math.max(0, stage2Completed - stage3Completed);
+  const stage2Waiting = Math.max(0, stage2Eligible - stage2Completed);
+  const stage3Waiting = Math.max(0, stage3Eligible - stage3Completed);
+
+  const positiveF1Only =
+    funnelRow.positive_f1_only !== undefined ? Number(funnelRow.positive_f1_only || 0) : stage2Waiting;
+  const positiveF2Only =
+    funnelRow.positive_f2_only !== undefined ? Number(funnelRow.positive_f2_only || 0) : stage3Waiting;
+  const positiveF3 =
+    funnelRow.positive_f3 !== undefined ? Number(funnelRow.positive_f3 || 0) : stage3Completed;
 
   // 4. Campaign Matrix (includes today's lead count per campaign in tenant timezone)
   const tenantTimezone = (tenant.timezone || 'UTC').trim() || 'UTC';
@@ -440,9 +477,15 @@ export async function getDashboardOverview(
     },
     closedReasons,
     funnel: {
-      stage1: { completed: stage1Completed, openWaiting: stage1Waiting },
-      stage2: { completed: stage2Completed, openWaiting: stage2Waiting },
-      stage3: { completed: stage3Completed, openWaiting: stage3Waiting },
+      stage1: { completed: stage1Completed, openWaiting: stage1Waiting, eligible: totalLeads, positiveCount: stage1Positive },
+      stage2: { completed: stage2Completed, openWaiting: stage2Waiting, eligible: stage2Eligible, positiveCount: stage2Positive },
+      stage3: { completed: stage3Completed, openWaiting: stage3Waiting, eligible: stage3Eligible, positiveCount: stage3Positive },
+      positiveByStage: {
+        f1Only: positiveF1Only,
+        f2: positiveF2Only,
+        f3: positiveF3,
+        totalPositive: positiveF1Only + positiveF2Only + positiveF3,
+      },
     },
     campaigns,
     dailyIntake,
