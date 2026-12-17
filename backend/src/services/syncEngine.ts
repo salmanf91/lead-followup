@@ -35,11 +35,14 @@ const SYSTEM_IGNORED_HEADERS = new Set([
 const HEADER_SCORE_TOKENS = [
   'full_name',
   'fullname',
+  'name',
   'phone_number',
   'phone',
+  'mobile',
   'created_time',
   'lead status',
   'lead_status',
+  'status',
   'ad_name',
   'campaign_name',
   'form_name',
@@ -55,6 +58,11 @@ const HEADER_SCORE_TOKENS = [
   'grade',
   'feedback',
   'remarks',
+  'comments',
+  'notes',
+  'outcome',
+  'result',
+  'stage',
 ];
 
 function isMetaSystemValue(val: string): boolean {
@@ -65,6 +73,14 @@ function isMetaSystemValue(val: string): boolean {
 function looksLikePhoneCell(val: string): boolean {
   const v = (val || '').trim();
   if (!v || isMetaSystemValue(v) || /^https?:/i.test(v)) return false;
+  // Never confuse calendar dates (e.g. YYYY-MM-DD or DD/MM/YYYY) or academic year ranges (e.g. 2026-2027) with phone numbers
+  if (
+    /^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}(?:[T\s].*)?$/.test(v) ||
+    /^\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}$/.test(v) ||
+    /^\d{4}\s*[-–]\s*\d{4}$/.test(v)
+  ) {
+    return false;
+  }
   const digits = v.replace(/\D/g, '');
   if (digits.length < 7 || digits.length > 15) return false;
   return /^p:/i.test(v) || /^\+?[\d\s\-()]{7,18}$/.test(v);
@@ -111,6 +127,16 @@ export function formatCustomFieldLabel(rawHeader: string): string {
     .split(' ')
     .map((word) => (word.length > 0 ? word.charAt(0).toUpperCase() + word.slice(1) : ''))
     .join(' ');
+}
+
+const NEUTRAL_SHEET_STATUS_RE = /^(created|new|open|na|n\/a|none|-|--|blank)$/i;
+
+function isExcludedStatusHeader(h: string): boolean {
+  return (
+    h.includes('?') ||
+    /\b(ad|adset|campaign|form|delivery)[\s_-]*status\b/i.test(h) ||
+    /\b(date|time|timestamp|created_time|created_at|id)\b/i.test(h)
+  );
 }
 
 function mapHeaders(rawHeaders: string[]) {
@@ -164,26 +190,79 @@ function mapHeaders(rawHeaders: string[]) {
     gradeIdx = headers.findIndex((h) => h.includes('?'));
   }
 
-  // Prioritize explicit Status / Lead Status dropdown columns ahead of Remark / Feedback columns
+  // Prioritize explicit Status / Lead Status dropdown columns ahead of Remark / Feedback / Comments / Notes columns
   const statusExactTokens = new Set(['lead status', 'lead_status', 'leadstatus', 'status', 'حالة', 'outcome', 'feedback']);
+  const secondaryExactTokens = new Set([
+    'remarks',
+    'remark',
+    'comments',
+    'comment',
+    'notes',
+    'note',
+    'response',
+    'result',
+    'stage',
+    'lead stage',
+    'disposition',
+    'update',
+    'updates',
+    'call status',
+    'call_status',
+    'followup status',
+    'followup_status',
+    'admission status',
+    'admission_status',
+    'enrollment status',
+    'enrollment_status',
+    'interview status',
+    'interview_status',
+    'assessment status',
+    'assessment_status',
+    'visit status',
+    'visit_status',
+    'final status',
+    'final_status',
+    'current status',
+    'current_status',
+    'lead quality',
+    'quality',
+  ]);
+
   let feedbackIdx = headers.findIndex((h) => statusExactTokens.has(h));
+  let hasExplicitLeadStatusColumn = feedbackIdx !== -1;
   if (feedbackIdx === -1) {
     feedbackIdx = headers.findIndex(
       (h) =>
-        /\blead[\s_-]*status\b/i.test(h) ||
-        (/\bstatus\b/i.test(h) && !/\bcall[\s_-]*status\b/i.test(h) && !/\bad[\s_-]*status\b/i.test(h))
+        !isExcludedStatusHeader(h) &&
+        (/\blead[\s_-]*status\b/i.test(h) || (/\bstatus\b/i.test(h) && !/\bcall[\s_-]*status\b/i.test(h)))
+    );
+    if (feedbackIdx !== -1) {
+      hasExplicitLeadStatusColumn = true;
+    }
+  }
+  if (feedbackIdx === -1) {
+    feedbackIdx = headers.findIndex((h) => secondaryExactTokens.has(h));
+  }
+  if (feedbackIdx === -1) {
+    feedbackIdx = headers.findIndex(
+      (h) =>
+        !isExcludedStatusHeader(h) &&
+        (h.includes('feedback') ||
+          h.includes('remark') ||
+          h.includes('comment') ||
+          h.includes('note') ||
+          h.includes('status') ||
+          h.includes('outcome') ||
+          h.includes('disposition') ||
+          h.includes('stage') ||
+          h.includes('response') ||
+          h.includes('result'))
     );
   }
-  if (feedbackIdx === -1) {
-    feedbackIdx = headers.findIndex((h) => ['remarks', 'remark'].includes(h));
-  }
-  if (feedbackIdx === -1) {
-    feedbackIdx = headers.findIndex((h) => h.includes('feedback') || h.includes('remark') || h.includes('status'));
-  }
 
-  let followup1Idx = headers.findIndex((h) => /fol{1,2}o?w[\s_-]*u?p+[\s_-]*-?[\s_-]*1\b|متابعة\s*1/i.test(h));
-  let followup2Idx = headers.findIndex((h) => /fol{1,2}o?w[\s_-]*u?p+[\s_-]*-?[\s_-]*2\b|interview|متابعة\s*2/i.test(h));
-  let followup3Idx = headers.findIndex((h) => /fol{1,2}o?w[\s_-]*u?p+[\s_-]*-?[\s_-]*3\b|متابعة\s*3/i.test(h));
+  let followup1Idx = headers.findIndex((h) => /fol{1,2}o?w[\s_-]*u?p+[\s_-]*-?[\s_-]*1\b|1st[\s_-]*fol{1,2}o?w|متابعة\s*1/i.test(h));
+  let followup2Idx = headers.findIndex((h) => /fol{1,2}o?w[\s_-]*u?p+[\s_-]*-?[\s_-]*2\b|2nd[\s_-]*fol{1,2}o?w|interview|متابعة\s*2/i.test(h));
+  let followup3Idx = headers.findIndex((h) => /fol{1,2}o?w[\s_-]*u?p+[\s_-]*-?[\s_-]*3\b|3rd[\s_-]*fol{1,2}o?w|متابعة\s*3/i.test(h));
 
   // Fallback for unnumbered follow-up columns (e.g. "follwup ", "Follow up", "Follow-up Notes")
   const unnumberedFollowups = headers
@@ -205,6 +284,38 @@ function mapHeaders(rawHeaders: string[]) {
     else if (followup3Idx === -1) followup3Idx = idx;
   }
 
+  // Collect any additional counselor feedback / remarks / comments / notes / stage columns
+  // so that if Lead Status is absent or neutral (e.g. Meta's "created"), status & positive count still resolve accurately.
+  const coreUsedIndices = new Set(
+    [nameIdx, phoneIdx, dateIdx, gradeIdx, feedbackIdx, followup1Idx, followup2Idx, followup3Idx].filter((i) => i >= 0)
+  );
+  const secondaryFeedbackIndices: number[] = [];
+  for (let i = 0; i < headers.length; i++) {
+    if (coreUsedIndices.has(i)) continue;
+    const h = headers[i];
+    if (!h || SYSTEM_IGNORED_HEADERS.has(h) || isExcludedStatusHeader(h)) continue;
+    if (
+      statusExactTokens.has(h) ||
+      secondaryExactTokens.has(h) ||
+      h.includes('feedback') ||
+      h.includes('remark') ||
+      h.includes('comment') ||
+      h.includes('note') ||
+      h.includes('status') ||
+      h.includes('outcome') ||
+      h.includes('disposition') ||
+      h.includes('stage') ||
+      h.includes('response') ||
+      h.includes('result') ||
+      h.includes('visit') ||
+      h.includes('assessment') ||
+      h.includes('admission') ||
+      /\bfol{1,2}o?w[\s_-]*u?p+|\bcall[\s_-]*\d+\b/i.test(h)
+    ) {
+      secondaryFeedbackIndices.push(i);
+    }
+  }
+
   return {
     headers,
     rawHeaders,
@@ -213,6 +324,8 @@ function mapHeaders(rawHeaders: string[]) {
     phoneIdx,
     gradeIdx,
     feedbackIdx,
+    hasExplicitLeadStatusColumn,
+    secondaryFeedbackIndices,
     followup1Idx,
     followup2Idx,
     followup3Idx,
@@ -237,6 +350,8 @@ function extractRowFields(
     phoneIdx,
     gradeIdx,
     feedbackIdx,
+    hasExplicitLeadStatusColumn,
+    secondaryFeedbackIndices,
     followup1Idx,
     followup2Idx,
     followup3Idx,
@@ -244,7 +359,8 @@ function extractRowFields(
 
   const headerPhoneVal = phoneIdx >= 0 ? row[phoneIdx] || '' : '';
   const headerNameVal = nameIdx >= 0 ? row[nameIdx] || '' : '';
-  const detectedPhoneIdx = row.findIndex((cell) => looksLikePhoneCell(cell));
+  const headerHasValidPhone = phoneIdx >= 0 && looksLikePhoneCell(headerPhoneVal);
+  const detectedPhoneIdx = headerHasValidPhone ? phoneIdx : row.findIndex((cell) => looksLikePhoneCell(cell));
 
   const isShiftedRow =
     rowIndex < headerRowIndex ||
@@ -262,6 +378,8 @@ function extractRowFields(
   let rawF1 = followup1Idx >= 0 ? row[followup1Idx] || '' : '';
   let rawF2 = followup2Idx >= 0 ? row[followup2Idx] || '' : '';
   let rawF3 = followup3Idx >= 0 ? row[followup3Idx] || '' : '';
+  let prioritizeSheetFeedback = hasExplicitLeadStatusColumn;
+  const extraStatusNotes: string[] = [];
   const customFields: Record<string, string> = {};
 
   if (isShiftedRow && detectedPhoneIdx >= 0) {
@@ -350,6 +468,28 @@ function extractRowFields(
         customFields[label] = cellVal;
       }
     }
+
+    // If Lead Status is absent or neutral (e.g. Meta's "created"), fall back to other counselor feedback/remarks/notes/stage columns
+    let promotedSecondaryIdx = -1;
+    const primaryClean = rawFeedback.trim();
+    if (!primaryClean || NEUTRAL_SHEET_STATUS_RE.test(primaryClean)) {
+      prioritizeSheetFeedback = false;
+      for (const secIdx of secondaryFeedbackIndices) {
+        const secVal = (row[secIdx] || '').trim();
+        if (secVal && !NEUTRAL_SHEET_STATUS_RE.test(secVal)) {
+          rawFeedback = secVal;
+          promotedSecondaryIdx = secIdx;
+          break;
+        }
+      }
+    }
+    for (const secIdx of secondaryFeedbackIndices) {
+      if (secIdx === promotedSecondaryIdx) continue;
+      const secVal = (row[secIdx] || '').trim();
+      if (secVal && !NEUTRAL_SHEET_STATUS_RE.test(secVal)) {
+        extraStatusNotes.push(secVal);
+      }
+    }
   }
 
   return {
@@ -358,9 +498,11 @@ function extractRowFields(
     rawPhone: rawPhone.trim(),
     rawGrade: rawGrade.trim(),
     rawFeedback: rawFeedback.trim(),
+    prioritizeSheetFeedback,
     rawF1: rawF1.trim(),
     rawF2: rawF2.trim(),
     rawF3: rawF3.trim(),
+    extraStatusNotes,
     customFields,
   };
 }
@@ -469,9 +611,11 @@ export async function syncTenant(
           rawPhone,
           rawGrade,
           rawFeedback,
+          prioritizeSheetFeedback,
           rawF1,
           rawF2,
           rawF3,
+          extraStatusNotes,
           customFields,
         } = extractRowFields(row, r, headerRowIndex, mapping);
 
@@ -498,9 +642,10 @@ export async function syncTenant(
         // Status classification
         const { feedbackStatus, pendingSubstatus, positiveSubstatus, closedReason } = classifyLeadStatus(
           rawFeedback,
-          notes.map((n) => n.noteText),
+          [...notes.map((n) => n.noteText), ...extraStatusNotes],
           tenant.keyword_rules,
-          Boolean(phoneNormalized || rawPhone)
+          Boolean(phoneNormalized || rawPhone),
+          prioritizeSheetFeedback
         );
 
         // Date parsing
