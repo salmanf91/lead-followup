@@ -110,6 +110,11 @@ describe('Milestone 3 — Hybrid Sync Engine & KPI Aggregation', () => {
 
       expect(notes[1].counselorTag).toBe('john');
       expect(notes[1].noteText).toContain('interested in admission');
+
+      // Dash / NA placeholders in follow-up columns must not create fake notes
+      expect(parseFollowUpCell('-', 3)).toEqual([]);
+      expect(parseFollowUpCell('--', 3)).toEqual([]);
+      expect(parseFollowUpCell('N/A', 2)).toEqual([]);
     });
 
     it('classifies feedback status based on keyword rules', () => {
@@ -187,6 +192,19 @@ describe('Milestone 3 — Hybrid Sync Engine & KPI Aggregation', () => {
 
       const notInterestedOverNote = classifyLeadStatus('Not interested', ['Looking for vacancy']);
       expect(notInterestedOverNote.feedbackStatus).toBe('NEGATIVE');
+    });
+
+    it('keeps Not Contacted / neutral tokens as NOT_CONTACTED and avoids false positives on negated or next-year phrases', () => {
+      expect(classifyLeadStatus('Not Contacted', []).feedbackStatus).toBe('NOT_CONTACTED');
+      expect(classifyLeadStatus('New Lead', []).feedbackStatus).toBe('NOT_CONTACTED');
+
+      const nextYearAdm = classifyLeadStatus('', ['wants admission next year']);
+      expect(nextYearAdm.feedbackStatus).toBe('PENDING');
+      expect(nextYearAdm.pendingSubstatus).toBe('ANSWERED_NO_DECISION');
+
+      expect(classifyLeadStatus('', ['not visiting campus']).feedbackStatus).toBe('NEGATIVE');
+      expect(classifyLeadStatus('', ['no admission available']).feedbackStatus).toBe('NEGATIVE');
+      expect(classifyLeadStatus('', ['fees unpaid yet']).feedbackStatus).toBe('PENDING');
     });
   });
 
