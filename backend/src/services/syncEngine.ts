@@ -129,7 +129,8 @@ export function formatCustomFieldLabel(rawHeader: string): string {
     .join(' ');
 }
 
-const NEUTRAL_SHEET_STATUS_RE = /^(created|new|open|na|n\/a|none|-|--|blank)$/i;
+const NEUTRAL_SHEET_STATUS_RE =
+  /^(created|new|new\s+lead|open|na|n\/a|none|nil|blank|not\s*contacted|uncontacted|fresh|fresh\s+lead|to\s+be\s+contacted|pending\s+contact|not\s+called|0|[\s\-_.–—*]+)$/i;
 
 function isExcludedStatusHeader(h: string): boolean {
   return (
@@ -307,9 +308,6 @@ function mapHeaders(rawHeaders: string[]) {
       h.includes('stage') ||
       h.includes('response') ||
       h.includes('result') ||
-      h.includes('visit') ||
-      h.includes('assessment') ||
-      h.includes('admission') ||
       /\bfol{1,2}o?w[\s_-]*u?p+|\bcall[\s_-]*\d+\b/i.test(h)
     ) {
       secondaryFeedbackIndices.push(i);
