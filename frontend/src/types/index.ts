@@ -116,9 +116,15 @@ export interface DashboardOverview {
     count: number;
   }>;
   funnel: {
-    stage1: { completed: number; openWaiting: number };
-    stage2: { completed: number; openWaiting: number };
-    stage3: { completed: number; openWaiting: number };
+    stage1: { completed: number; openWaiting: number; eligible?: number; positiveCount?: number };
+    stage2: { completed: number; openWaiting: number; eligible?: number; positiveCount?: number };
+    stage3: { completed: number; openWaiting: number; eligible?: number; positiveCount?: number };
+    positiveByStage?: {
+      f1Only: number;
+      f2: number;
+      f3: number;
+      totalPositive: number;
+    };
   };
   campaigns: Array<{
     id: string;
