@@ -73,8 +73,12 @@ function isMetaSystemValue(val: string): boolean {
 function looksLikePhoneCell(val: string): boolean {
   const v = (val || '').trim();
   if (!v || isMetaSystemValue(v) || /^https?:/i.test(v)) return false;
-  // Never confuse calendar dates (e.g. YYYY-MM-DD or DD/MM/YYYY) with phone numbers
-  if (/^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}(?:[T\s].*)?$/.test(v) || /^\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}$/.test(v)) {
+  // Never confuse calendar dates (e.g. YYYY-MM-DD or DD/MM/YYYY) or academic year ranges (e.g. 2026-2027) with phone numbers
+  if (
+    /^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}(?:[T\s].*)?$/.test(v) ||
+    /^\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}$/.test(v) ||
+    /^\d{4}\s*[-–]\s*\d{4}$/.test(v)
+  ) {
     return false;
   }
   const digits = v.replace(/\D/g, '');
@@ -305,7 +309,8 @@ function mapHeaders(rawHeaders: string[]) {
       h.includes('result') ||
       h.includes('visit') ||
       h.includes('assessment') ||
-      h.includes('admission')
+      h.includes('admission') ||
+      /\bfol{1,2}o?w[\s_-]*u?p+|\bcall[\s_-]*\d+\b/i.test(h)
     ) {
       secondaryFeedbackIndices.push(i);
     }
