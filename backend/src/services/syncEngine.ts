@@ -135,7 +135,7 @@ function isExcludedStatusHeader(h: string): boolean {
   return (
     h.includes('?') ||
     /\b(ad|adset|campaign|form|delivery)[\s_-]*status\b/i.test(h) ||
-    /\b(date|time|timestamp|created_time|created_at|id)\b/i.test(h)
+    /\b(date|dat|time|timestamp|created_time|created_at|id)\b/i.test(h)
   );
 }
 

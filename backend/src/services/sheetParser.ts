@@ -277,11 +277,10 @@ export function parseDate(dateStr: string): Date | null {
  * Parses a free-text follow-up cell (which may contain multiple entries separated by pipes or newlines).
  */
 export function parseFollowUpCell(cellContent: string | null | undefined, stage: number): ParsedNote[] {
-  if (!cellContent || !cellContent.toString().trim()) {
+  const text = (cellContent ?? '').toString().trim();
+  if (!text || /^(-+|--+|n\/?a|none|nil)$/i.test(text)) {
     return [];
   }
-
-  const text = cellContent.toString().trim();
   // Split on pipe or newline if multiple dated notes are present
   const rawSegments = text.split(/\s*\|\s*|\n+/).filter((s) => s.trim().length > 0);
 
