@@ -480,6 +480,73 @@ describe('Milestone 3 — Hybrid Sync Engine & KPI Aggregation', () => {
       expect(insertedLeads[2][14]).toBe('INTERESTED');
       expect(insertedLeads[3][8]).toBe('NOT_CONTACTED');
     });
+
+    it('falls back to other counselor columns (Comments, Call Status, Notes, Stage) when Lead Status is absent or neutral ("created")', async () => {
+      const insertedLeads: any[] = [];
+
+      vi.mocked(db.query).mockImplementation(async (sql: string, params?: any[]) => {
+        if (sql.includes('SELECT * FROM tenants')) {
+          return {
+            rows: [
+              {
+                id: testTenantId,
+                name: 'YIS - KSA',
+                status: 'ACTIVE',
+                data_mode: 'MICROSOFT_EXCEL',
+                excel_config: { shareUrl: 'https://contoso-my.sharepoint.com/:x:/p/operations/mock' },
+                keyword_rules: {},
+              },
+            ],
+          } as any;
+        }
+        if (sql.includes('INSERT INTO campaigns')) {
+          return { rows: [{ id: 'camp-yis-ksa' }] } as any;
+        }
+        if (sql.includes('INSERT INTO leads')) {
+          insertedLeads.push(params);
+          return { rows: [{ id: `lead-yis-${insertedLeads.length}` }] } as any;
+        }
+        return { rows: [] } as any;
+      });
+
+      const mockReader: ISheetReader = {
+        async getSpreadsheetTabs() {
+          return ['Meta Ads', 'Admissions'];
+        },
+        async getSheetData(_target: string, tabName: string) {
+          if (tabName === 'Meta Ads') {
+            return [
+              ['created_time', 'full_name', 'phone_number', 'when_would_you_like_to_visit_the_school?', 'lead_status', 'Followup - 1', 'Comments', 'Stage'],
+              ['2026-12-10', 'Amina Noor', '0501111111', 'this_week', 'created', 'No Answer', 'Positive - campus visit scheduled', ''],
+              ['2026-12-10', 'Bilal Khan', '0502222222', 'this_month', 'created', 'Called once', '', 'Admitted'],
+              ['2026-12-10', 'Sara Ali', '0503333333', 'this_week', 'created', '', '', ''],
+            ];
+          }
+          return [
+            ['Date', 'Name', 'Phone', 'Call Status', 'Notes'],
+            ['2026-12-11', 'Omar Tariq', '0504444444', 'No Answer', 'Intrested in Grade 2'],
+            ['2026-12-11', 'Huda Zaid', '0505555555', 'Not interested', ''],
+          ];
+        },
+      };
+
+      const res = await syncTenant(testTenantId, mockReader);
+      expect(res.success).toBe(true);
+      expect(res.leadsProcessed).toBe(5);
+
+      // Meta Ads tab: lead_status is "created" (neutral), so Comments / Stage are used
+      expect(insertedLeads[0][8]).toBe('POSITIVE');
+      expect(insertedLeads[0][14]).toBe('INTERESTED');
+      expect(insertedLeads[1][8]).toBe('POSITIVE');
+      expect(insertedLeads[1][14]).toBe('CONVERTED');
+      // Question column "this_week" must NOT flip uncontacted lead to contacted/positive
+      expect(insertedLeads[2][8]).toBe('NOT_CONTACTED');
+
+      // Admissions tab: no Lead Status column at all; Call Status + Notes are used
+      expect(insertedLeads[3][8]).toBe('POSITIVE');
+      expect(insertedLeads[3][14]).toBe('INTERESTED');
+      expect(insertedLeads[4][8]).toBe('NEGATIVE');
+    });
   });
 
   describe('4. In-Memory LRU Cache', () => {

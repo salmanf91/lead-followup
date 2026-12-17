@@ -474,15 +474,29 @@ schoolAdminRouter.post('/leads/import-csv', async (req: Request, res: Response):
         }
       }
 
-      // Parse feedback / status / remarks
+      // Parse feedback / status / remarks (if lead status is missing or neutral like "created", fall back to other counselor columns)
+      const primaryStatus = (row.leadstatus || row.lead_status || '').trim();
+      const effectivePrimaryStatus = /^(created|new|open|na|n\/a|none|-|--|blank)$/i.test(primaryStatus)
+        ? ''
+        : primaryStatus;
       const rawFeedback = (
+        effectivePrimaryStatus ||
         row.remarks ||
         row.remark ||
         row.feedback ||
         row.status ||
+        row.callstatus ||
         row.followupstatus ||
         row.interviewstatus ||
+        row.admissionstatus ||
+        row.comments ||
+        row.comment ||
         row.notes ||
+        row.note ||
+        row.response ||
+        row.result ||
+        row.stage ||
+        row.disposition ||
         row['feedback'] ||
         ''
       ).trim();

@@ -116,17 +116,39 @@ export const DEFAULT_KEYWORD_RULES: Required<Omit<KeywordRules, 'positiveConvert
   positive: [
     'interested',
     'inerested',
+    'intrested',
+    'intersted',
     'will visit',
     'visiting',
     'visited',
+    'visit scheduled',
+    'scheduled visit',
+    'campus visit',
+    'school visit',
+    'will come',
+    'coming for visit',
+    'coming to visit',
     'admission',
     'assessment',
     'positive',
     'registered',
     'confirmed',
+    'hot lead',
+    'warm lead',
+    'application submitted',
+    'ready to join',
+    'ready to enroll',
+    'ready for admission',
+    'looking for admission',
+    'want admission',
+    'wants admission',
+    'shortlisted',
+    'accepted',
+    'approved',
   ],
   negative: [
     'not interested',
+    'not positive',
     'not looking',
     'no kids in the family',
     'dead lead',
@@ -388,7 +410,8 @@ export function classifyLeadStatus(
   sheetFeedback: string | null | undefined,
   allNotesText: string[],
   customRules?: KeywordRules | null,
-  hasPhone = true
+  hasPhone = true,
+  prioritizeSheetFeedback = true
 ): {
   feedbackStatus: FeedbackStatus;
   pendingSubstatus: PendingSubstatus | null;
@@ -420,7 +443,7 @@ export function classifyLeadStatus(
   const fallbackNoteText = allNotesText.length > 0 ? allNotesText[allNotesText.length - 1] : combinedContent;
 
   // 1. Prioritize explicit Lead Status / dropdown values when present
-  if (fbLower) {
+  if (prioritizeSheetFeedback && fbLower) {
     if (containsKeyword(fbLower, rules.invalidDuplicate)) {
       return {
         feedbackStatus: 'INVALID_DUPLICATE',
