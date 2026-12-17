@@ -150,6 +150,23 @@ export const DEFAULT_KEYWORD_RULES: Required<Omit<KeywordRules, 'positiveConvert
     'not interested',
     'not positive',
     'not looking',
+    'no admission',
+    'admission closed',
+    'not visiting',
+    "won't visit",
+    'will not visit',
+    'did not visit',
+    "didn't visit",
+    'visit cancelled',
+    'visit canceled',
+    'not confirmed',
+    'unconfirmed',
+    'not registered',
+    'unregistered',
+    'already admitted',
+    'already enrolled',
+    'already joined',
+    'already registered',
     'no kids in the family',
     'dead lead',
     'dead',
@@ -278,7 +295,7 @@ export function parseDate(dateStr: string): Date | null {
  */
 export function parseFollowUpCell(cellContent: string | null | undefined, stage: number): ParsedNote[] {
   const text = (cellContent ?? '').toString().trim();
-  if (!text || /^(-+|--+|n\/?a|none|nil)$/i.test(text)) {
+  if (!text || /^([\s\-_.–—*]+|n\/?a|none|nil|not\s*contacted|uncontacted)$/i.test(text)) {
     return [];
   }
   // Split on pipe or newline if multiple dated notes are present
@@ -352,7 +369,28 @@ export function parseFollowUpCell(cellContent: string | null | undefined, stage:
   return parsedNotes;
 }
 
-const NEUTRAL_FEEDBACK_TOKENS = new Set(['created', 'new', 'open', 'na', 'n/a', 'none', '-', '--', 'blank']);
+const NEUTRAL_FEEDBACK_TOKENS = new Set([
+  'created',
+  'new',
+  'new lead',
+  'open',
+  'na',
+  'n/a',
+  'none',
+  'nil',
+  '-',
+  '--',
+  '.',
+  '0',
+  'blank',
+  'not contacted',
+  'uncontacted',
+  'fresh',
+  'fresh lead',
+  'to be contacted',
+  'pending contact',
+  'not called',
+]);
 
 const EXPLICIT_PENDING_STATUS_TOKENS = [
   'no response',
@@ -504,17 +542,20 @@ export function classifyLeadStatus(
     };
   }
 
-  if (containsKeyword(combinedContent, rules.positiveConverted)) {
+  const isDeferredNextYear = /\bnext\s+(?:academic\s+)?year\b/i.test(combinedContent);
+  const sanitizedPositiveText = combinedContent.replace(/\b(unpaid|unconfirmed|unregistered)\b/gi, '');
+
+  if (!isDeferredNextYear && containsKeyword(sanitizedPositiveText, rules.positiveConverted)) {
     return { feedbackStatus: 'POSITIVE', pendingSubstatus: null, positiveSubstatus: 'CONVERTED', closedReason: null };
   }
 
-  if (containsKeyword(combinedContent, rules.positive)) {
+  if (!isDeferredNextYear && containsKeyword(sanitizedPositiveText, rules.positive)) {
     return { feedbackStatus: 'POSITIVE', pendingSubstatus: null, positiveSubstatus: 'INTERESTED', closedReason: null };
   }
 
   return {
     feedbackStatus: 'PENDING',
-    pendingSubstatus: resolvePendingSubstatus(combinedContent, rules, fbLower),
+    pendingSubstatus: isDeferredNextYear ? 'ANSWERED_NO_DECISION' : resolvePendingSubstatus(combinedContent, rules, fbLower),
     positiveSubstatus: null,
     closedReason: null,
   };
